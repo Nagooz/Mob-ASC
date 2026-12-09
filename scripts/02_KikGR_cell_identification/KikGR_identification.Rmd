@@ -1,0 +1,404 @@
+# KikGR+ cells identification : ASCs migrating in muscle
+
+## Loading Library
+
+```{r}
+library(dplyr)
+library(Seurat)
+library(patchwork)
+library(ggplot2)
+library(ggrepel)
+library(clustree)
+
+#BiocManageQ::install("glmGamPoi")
+library(glmGamPoi)
+library(GenomeInfoDbData)
+
+options(future.globals.maxSize = 40000 * 1024^2)
+```
+
+## Setup data
+
+```{r}
+ASC_FAP_kikonly_integrated <- readRDS("Q:/Margaux_Labrosse/THESE/GitHub/ASC_FAP/240122_ASC_FAP_nodoublets_inte_CCA_Cd.rds")
+```
+
+### reorder
+
+```{r}
+Idents(ASC_FAP_kikonly_integrated) <- "condition"
+ASC_FAP_kikonly_integrated$condition <- factor(ASC_FAP_kikonly_integrated$condition,
+                                   levels = c("NI", "Inj"))
+Idents(ASC_FAP_kikonly_integrated) <- "condition"
+```
+
+### rename
+
+```{r}
+Idents(ASC_FAP_kikonly_integrated) <- "orig.ident"
+table(Idents(ASC_FAP_kikonly_integrated))
+new.cluster.ids <- c("ASC_NI", "FAP_NI", "ASC_Inj", "FAP_Inj")
+names(new.cluster.ids) <- levels(ASC_FAP_kikonly_integrated)
+ASC_FAP_kikonly_integrated <- RenameIdents(ASC_FAP_kikonly_integrated, new.cluster.ids)
+DimPlot(ASC_FAP_kikonly_integrated, reduction = "umap", label = TRUE,
+        label.size = 5, pt.size = 0.7) + NoLegend()
+
+ASC_FAP_kikonly_integrated$orig.ident <- ASC_FAP_kikonly_integrated@active.ident
+Idents(ASC_FAP_kikonly_integrated) <- "orig.ident"
+```
+
+## KikGR+ ASC among FAP
+
+### Set up KikGR identity
+
+FAP non injured
+
+```{r}
+Eq_FAP_D0_kik <- Read10X(data.dir = "Q:/Margaux_Labrosse/THESE/allignement_KikGR_selection/FAP_D0_nestedPCR")
+FAP_D0_Kik <- CreateSeuratObject(counts = Eq_FAP_D0_kik, project = "FAP_D0", 
+                                 min.cells = 0, min.features = 0)
+FAP_D0_Kik <- RenameCells(FAP_D0_Kik, add.cell.id='FAP_D0')
+
+FAP_D0_Kik@assays$RNA@counts["KikGR",]
+table(FAP_D0_Kik@assays$RNA@counts["KikGR",])
+FAP_D0_sub <- subset(FAP_D0_Kik, subset = KikGR > 0.1)
+FAPD0_KikGR <- FetchData(object = FAP_D0_sub, vars = c("KikGR"))
+```
+
+FAP injured
+
+```{r}
+Eq_FAP_D1_kik <- Read10X(data.dir = "Q:/Margaux_Labrosse/THESE/allignement_KikGR_selection/FAP_D1_nestedPCR")
+FAP_D1_Kik <- CreateSeuratObject(counts = Eq_FAP_D1_kik, project = "FAP_D1",
+                                 min.cells = 0, min.features = 0)
+FAP_D1_Kik <- RenameCells(FAP_D1_Kik, add.cell.id='FAP_D1')
+
+FAP_D1_Kik@assays$RNA@counts["KikGR",]
+table(FAP_D1_Kik@assays$RNA@counts["KikGR",])
+FAP_D1_sub <- subset(FAP_D1_Kik, subset = KikGR > 0.1)
+FAPD1_KikGR <- FetchData(object = FAP_D1_sub, vars = c("KikGR"))
+```
+
+### Give KikGR identity
+
+```{r}
+KikGR.pos <- WhichCells(FAP_D1_sub, expression= KikGR >0.1)
+length(KikGR.pos)
+KikGR.pos2 <- append(KikGR.pos,WhichCells(FAP_D0_sub, expression= KikGR >0.1))
+length(KikGR.pos2)
+```
+
+```{r}
+ASC_FAP_kikonly_integrated$KikGR_poscells <- ifelse(
+  colnames(ASC_FAP_kikonly_integrated) %in% KikGR.pos2, "KikGR+", "KikGR-")
+```
+
+```{r}
+plots <- DimPlot(ASC_FAP_kikonly_integrated, 
+                 reduction = "umap",
+                 group.by = c("KikGR_poscells"),
+                 label = F, 
+                 pt.size = 2, 
+                 order =TRUE)
+plots & theme(legend.position = "top") & 
+  guides(color = guide_legend(nrow = 1, byrow = TRUE, override.aes = list(size = 3)))
+```
+
+### High KikGR level
+
+```{r}
+KikGR.pos <- WhichCells(FAP_D1_sub, expression= KikGR >1)
+length(KikGR.pos)
+KikGR.pos2 <- append(KikGR.pos,WhichCells(FAP_D0_sub, expression= KikGR >1))
+length(KikGR.pos2)
+```
+
+```{r}
+ASC_FAP_kikonly_integrated$KikGR_high_poscells <- ifelse(
+  colnames(ASC_FAP_kikonly_integrated) %in% KikGR.pos2, "High_KikGR+", "KikGR-")
+```
+
+### Visualize KikGR cells among FAP
+
+```{r}
+FAP <- subset(ASC_FAP_kikonly_integrated, celltype == "FAP")
+```
+
+```{r}
+plots <- DimPlot(FAP, 
+                 reduction = "umap",
+                 group.by = c("KikGR_high_poscells"), 
+                 split.by = "condition",
+                 label = F,
+                 pt.size = 2, 
+                 order ="High_KikGR+", 
+                 cols = c("gray", "blue"))
+plots & theme(legend.position = "top") & guides(color = guide_legend(nrow = 1, byrow = TRUE, 
+                                                                     override.aes = list(size = 3)))
+```
+
+### Density plot
+
+```{r}
+FAP$kik_time <- paste(FAP$KikGR_high_poscells, FAP$condition,
+                      sep = "_")
+
+dat <- data.frame(FAP@meta.data$kik_time)
+dat$UMAP1 <- Embeddings(FAP, "umap")[,1]
+dat$UMAP2 <- Embeddings(FAP, "umap")[,2]
+dat <- rename(dat, kik_time = FAP.meta.data.kik_time)
+dat_bg <- dat
+dat_bg <- subset(dat_bg, select = -c(kik_time))
+```
+
+```{r}
+density_plot <- ggplot(dat, aes(x=UMAP1, y=UMAP2)) +
+  stat_density_2d(geom="raster", aes(fill=stat(ndensity)), contour=F, h = c(2.5, 2.5)) + #ndensity calculates the normalized density for each sample--otherwise density would be affected by the number of cells for each sample, which is variable
+  geom_point(data=dat_bg, shape=16, size=0.1, alpha=0.2, color="white") +
+  scale_fill_gradientn(colours=viridisLite::mako(100), name="Density") +
+  scale_x_continuous(expand=c(0,0)) +
+  scale_y_continuous(expand=c(0,0)) +
+  facet_wrap(~kik_time, ncol=4) +
+  theme_classic() +
+  theme(strip.background = element_blank(),
+        strip.text = element_text(size=12, color="black"),
+        axis.text=element_blank(),
+        axis.title=element_blank(),
+        axis.ticks=element_blank(),
+        axis.line = element_blank(),
+        plot.background = element_rect(fill = "transparent", color = NA),
+        legend.text=element_text(size=12, color="black"),
+        legend.title=element_text(size=14, color="black"))
+density_plot
+```
+
+### Barplot
+
+```{r}
+FAP <- subset(ASC_FAP_kikonly_integrated, orig.ident == "FAP_NI" |orig.ident == "FAP_Inj" )
+```
+
+```{r}
+plots <- DimPlot(FAP, 
+                 reduction = "umap",
+                 group.by = c("KikGR_poscells"), 
+                 split.by = "condition",
+                 label = F, 
+                 pt.size = 2, 
+                 order =TRUE)
+plots & theme(legend.position = "top") & guides(color = guide_legend(nrow = 1, byrow = TRUE, 
+                                                                     override.aes = list(size = 3)))
+```
+
+```{r}
+FAP_kik<- subset(FAP, subset= KikGR_poscells == "KikGR+")
+Idents(FAP_kik) <- "orig.ident"
+cells <-table(FAP_kik@active.ident)
+cells
+```
+
+```{r}
+ylim <- c(0, 300)
+## Plot, and store x-coordinates of bars in xx
+xx <- barplot(cells, 
+              width = 0.85, 
+              ylim = ylim, 
+              col = "#00BFC4",
+              ylab = "Nombre de cellules",
+              main = "Evolution du nombre de cellules KikGR+ dans les FAP", 
+              font.main = 4, 
+              cex.main =1.5, 
+              font.lab= 2, 
+              cex.lab = 1.2)
+## Add text at top of bars
+text(x = xx, y = cells, label = cells, pos = 3, cex = 1, font = 2)
+```
+
+### Calculate percent
+
+```{r}
+cells_all <-table(FAP@active.ident)
+cells_all <- data.frame(cells_all)
+cells_all <- rename(cells_all,  orig = Var1, all_cells = Freq)
+cells_all
+FAP_kik<- subset(FAP, subset= KikGR_poscells == "KikGR+")
+cells <-table(FAP_kik@active.ident)
+cells <- data.frame(cells)
+cells <- rename(cells,  orig = Var1, kik_cells = Freq)
+cells
+cells_percent <- merge(cells_all, cells, by= "orig")
+cells_percent
+```
+
+```{r}
+a <- c()
+for (i in (1:dim(cells_percent)[[1]])){
+  percent <- (cells_percent[i,3]/cells_percent[i,2])*100
+  a[i] <- round(percent,1)
+}
+cells_percent$pourcent <- a
+cells_percent
+cells_percent <- cells_percent[ c(2,1), ]
+cells_percent
+```
+
+```{r}
+## Find a range of y's that'll leave sufficient space above the tallest bar
+ylim <- c(0, 6)
+## Plot, and store x-coordinates of bars in xx
+xx <- barplot(cells_percent$pourcent,
+              names.arg = cells_percent$orig, 
+              width = 0.85,
+              ylim = ylim, 
+              col = "#00BFC4", 
+              ylab = "% de cellules",
+              main = "Evolution du % de cellules KikGR+ dans les FAP", 
+              font.main = 4, cex.main =1, font.lab= 2, cex.lab = 1.2)
+## Add text at top of bars
+text(x = xx, y = cells_percent$pourcent, l
+     abel = paste(cells_percent$pourcent, "%", sep=""), 
+     pos = 3, cex = 1, font = 2)
+```
+
+another way of ploting
+
+```{r}
+ggplot(cells_percent, aes( orig,pourcent )) + 
+  geom_bar(stat = "identity", width=0.8, alpha=0.8, fill = "greenyellow") + 
+  labs( y="KikGR+ cells (%)", x = "") +
+  theme_bw() + 
+  theme(panel.grid.major = element_blank(), 
+        panel.grid.minor = element_blank(), 
+        axis.title = element_text(size = 12, face = "bold"),
+        axis.text = element_text(size =11))+
+  geom_text(aes(label=paste(pourcent, "%", sep=""), fontface = "bold"), nudge_y = 0.2)
+```
+
+## KikGR+ ASC among FAP subpopulations
+
+```{r}
+FAP_Inj_kik <- subset(FAP_Inj, subset= KikGR_high_poscells == "High_KikGR+")
+Idents(FAP_Inj_kik) <- "clusters_name"
+cells <-table(FAP_Inj_kik@active.ident)
+cells
+cells <- data.frame(cells)
+cells <- rename(cells,  sous_pop = Var1, kik_cells = Freq)
+row.names(cells) <- cells$sous_pop
+cells<-cells[c("FAP_Mki67+","Hsd11b1+","Fosl1+", "Hmcn1+", "Pi16+","C7+", "Smim41+"),] 
+cells
+```
+
+```{r}
+ylim <- c(0, 1.1*max(cells$kik_cells))
+## Plot, and store x-coordinates of bars in xx
+xx <- barplot(cells$kik_cells,
+              names.arg = cells$sous_pop,
+              width = 0.85, 
+              ylim = ylim, 
+              col = "#00BFC4", 
+              xlab = "Sous_populations de FAP_D1", 
+              ylab = "Nombre de cellules",
+              main = "Répartition des cellules KikGR+ dans les FAP_Inj", 
+              font.main = 4, cex.main =1.5, font.lab= 2, cex.lab = 1.2)
+## Add text at top of bars
+text(x = xx, y = cells$kik_cells, 
+     label = cells$kik_cells, 
+     pos = 3, cex = 1, font = 2)
+```
+
+### Calculate percent
+
+```{r}
+table(FAP_Inj$clusters_name)
+cells_all <-table(FAP_Inj$clusters_name)
+cells_all
+cells_all <- data.frame(cells_all)
+cells_all <- rename(cells_all,  sous_pop = Var1, all_cells = Freq)
+cells_all
+Idents(FAP_Inj_kik) <- "clusters_name"
+cells <-table(FAP_Inj_kik@active.ident)
+cells
+cells <- data.frame(cells)
+cells <- rename(cells,  sous_pop = Var1, kik_cells = Freq)
+cells
+cells_percent <- merge(cells_all, cells, by= "sous_pop")
+cells_percent
+```
+
+```{r}
+a <- c()
+for (i in (1:dim(cells_percent)[[1]])){
+  percent <- (cells_percent[i,3]/cells_percent[i,2])*100
+  a[i] <- round(percent)
+}
+cells_percent$pourcent <- a
+cells_percent
+row.names(cells_percent) <- cells_percent$sous_pop
+cells_percent<-cells_percent[c("FAP_Mki67+","Hsd11b1+","Fosl1+", "C7+",
+                               "Hmcn1+", "Smim41+", "Pi16+"),] #order
+```
+
+can remove some populations
+
+```{r}
+cells_percent <-cells_percent[!(row.names(cells_percent) %in% c("C7+", "Pi16+",
+                                                                "Smim41+")),]
+cells_percent
+```
+
+```{r}
+ylim <- c(0, 1.1*max(cells_percent$pourcent))
+## Plot, and store x-coordinates of bars in xx
+xx <- barplot(cells_percent$pourcent,
+              names.arg = cells_percent$sous_pop,
+              width = 0.85, 
+              ylim = ylim, 
+              col = "#00BFC4", 
+              xlab = "Sous-populations", 
+              ylab = "% de cellules",
+              main = "% cellules KikGR+ dans les FAP_Inj", 
+              font.main = 4, cex.main =1.5, font.lab= 2, cex.lab = 1.2)
+## Add text at top of bars
+text(x = xx, y = cells_percent$pourcent, 
+     label = paste(cells_percent$pourcent, "%", sep=""),
+     pos = 3, cex = 1, font = 2)
+```
+
+## KikGR+ ASC among ASC
+
+```{r}
+Eq_ASC_D1_Kik <- Read10X(data.dir = "Q:/Margaux_Labrosse/THESE/allignement_KikGR_selection/ASC_D1_nestedPCR")
+ASC_D1_Kik <- CreateSeuratObject(counts = Eq_ASC_D1_Kik, project = "ASC_D1",
+                                 min.cells = 0, min.features = 0)
+ASC_D1_Kik <- RenameCells(ASC_D1_Kik, add.cell.id='ASC_D1')
+
+ASC_D1_Kik@assays$RNA@counts["KikGR",]
+table(ASC_D1_Kik@assays$RNA@counts["KikGR",])
+ASC_D1_sub <- subset(ASC_D1_Kik, subset = KikGR > 0.1)
+ASCD1_KikGR <- FetchData(object = ASC_D1_sub, vars = c("KikGR"))
+```
+
+```{r}
+KikGR.pos <- WhichCells(FAP_D1_sub, expression= KikGR >0.1)
+length(KikGR.pos)
+KikGR.pos2 <- append(KikGR.pos,WhichCells(FAP_D0_sub, expression= KikGR >0.1))
+length(KikGR.pos2)
+KikGR.pos2 <- append(KikGR.pos2,WhichCells(ASC_D1_sub, expression= KikGR >0.1))
+length(KikGR.pos2)
+```
+
+```{r}
+ASC_FAP_kikonly_integrated$KikGR_poscells_ASC_FAP <- ifelse(
+  colnames(ASC_FAP_kikonly_integrated) %in% KikGR.pos2, "KikGR+", "KikGR-")
+```
+
+```{r}
+plots <- DimPlot(ASC_FAP_kikonly_integrated, 
+                 reduction = "umap",
+                 group.by = c("KikGR_poscells_ASC_FAP"), 
+                 label = F, 
+                 pt.size = 2,
+                 order =TRUE)
+plots & theme(legend.position = "top") & guides(color = guide_legend(nrow = 1, byrow = TRUE, 
+                                                                     override.aes = list(size = 3)))
+```

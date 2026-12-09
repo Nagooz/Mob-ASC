@@ -1,0 +1,311 @@
+---
+title: "ASC_FAP_dynverse_pagatree"
+author: "Margaux Labrosse"
+date: "2025-01-14"
+output:
+  md_document:
+    variant: gfm
+---
+
+# *Dynverse_PAGA Tree* : ASC and FAP trajectory inference
+
+### ASC , FAP \| Inj
+
+by Margaux Labrosse
+
+*using :*
+
+Moon, van Dijk, Wang, Gigante *et al.* (2019), **Visualizing structure and transitions in high-dimensional biological data**, *Nature Biotechnology* <https://doi.org/10.1038/s41587-019-0336-3>.
+
+*github :* <https://github.com/dynverse/dyno.git>
+
+## Install packages
+
+```{r}
+#install.packages('devtools')
+#devtools::install_github("dynverse/dyno", force = T)
+#install.packages("hdf5r")
+#install.packages("hexbin")
+```
+
+\$export singularity (dans shell)
+
+## Library
+
+```{r}
+library(dplyr)
+library(Seurat)
+library(patchwork)
+library(ggplot2)
+library(ggrepel)
+library(clustree)
+library(glmGamPoi)
+library(GenomeInfoDbData)
+library(dyno)
+library(tidyverse)
+library(hdf5r)
+library(hexbin)
+
+options(future.globals.maxSize = 40000 * 1024^2)
+```
+
+## Launch dynverse
+
+```{r}
+dynwrap::test_singularity_installation(detailed = TRUE)
+dynwrap::set_default_config(dynwrap::create_singularity_config(cache_dir = "/home/margauxlabrosse/.singularity"),permanent = FALSE)
+a <- dynmethods::methods
+```
+
+## Color palette
+
+```{r}
+palette_ASC <- c( "Limch1+" = "plum3","ASC_Mki67+" = "magenta","Vit+" = "#FF6666",
+                 "Fgf10+" = "brown4","Lgr5+" = "purple4")
+
+palette_FAP <- c("C7+" = "#FFCC00", "Hmcn1+_H" = "#8fd175", "Hmcn1+_L" = "#8db600",
+                 "Pi16+" = "#DDCC77", "Hsd11b1+" = "darkgreen",
+                 "Smim41+" = "#B2912F", "Tnc+" = "#4b6a53", "Fosl1+_L" = "cyan4", "Fosl1+_H" = "#0067a5" , "FAP_Mki67+" = "lightblue3")
+color <- c(palette_ASC, palette_FAP)
+```
+
+```{r}
+palette_celltype <- c("ASC" = "#F17CB0",  "FAP" = "#00c0b3")
+```
+
+## Load dataset
+
+```{r}
+ASC_FAP <- readRDS("/home/margauxlabrosse/Documents/240112_ASCFAP_SCT_inteCCA_condition_fordyno.rds")
+```
+
+```{r}
+ASC_FAP <- subset(ASC_FAP, condition == "Inj")
+```
+
+## Prepare dynverse object
+
+```{r}
+ASC_FAP_dyno_counts <- BiocGenerics::t(ASC_FAP@assays$RNA@counts)
+ASC_FAP_dyno_expression <- BiocGenerics::t(ASC_FAP@assays$SCT@data)
+```
+
+```{r}
+dataset <- wrap_expression(
+  counts = ASC_FAP_dyno_counts,
+  expression = ASC_FAP_dyno_expression
+)
+```
+
+## Select method
+
+```{r}
+guidelines <- guidelines_shiny(dataset)
+guidelines$methods_selected
+methods_selected <- guidelines$methods_selected[2]
+```
+
+## Add informations
+
+-   Choose start cells :
+
+```{r}
+Idents(ASC_FAP) <- "orig.ident"
+plot <- DimPlot(ASC_FAP)
+plot
+HoverLocator(plot = plot, information = FetchData(ASC_FAP, vars = c("ident", "PC_1", "nFeature_RNA")))
+```
+
+```{r}
+start_cells <- c("ASC_D1_GATGTTGGTGTGTGGA-1" )
+```
+
+```{r}
+dataset <- add_prior_information( dataset, start_id = start_cells) 
+```
+
+-   Take the UMAP :
+
+```{r}
+dimred <-ASC_FAP@reductions[["umap"]]@cell.embeddings
+```
+
+-   Take the clusters :
+
+```{r}
+dataset <- add_grouping(dataset, ASC_FAP@meta.data$clusters_name)
+```
+
+## Infer trajectory
+
+```{r}
+model <- infer_trajectory(dataset, ti_paga_tree( n_neighbors = 25L, resolution = 1, n_comps = 40L), seed = 17)
+```
+
+## Visualization
+
+```{r}
+plot_dimred(model, grouping = ASC_FAP@meta.data$clusters_name , size_milestones = 3.5, 
+            plot_trajectory = T, size_transitions = 1.5, hex_cells = F, label_milestones = T, border_radius_percentage = 0.3, 
+            color_cells = "grouping") &
+  scale_color_manual( values = color)
+```
+
+```{r}
+plot_dimred(model, grouping = ASC_FAP@meta.data$celltype, size_milestones = 3.5, 
+            plot_trajectory = T,size_transitions = 1.5, hex_cells = F,label_milestones = T, border_radius_percentage = 0.3 , 
+            color_cells = "grouping") &
+  scale_color_manual( values = palette_celltype)
+```
+
+```{r}
+plot_dimred(model, grouping = ASC_FAP@meta.data$condition, size_milestones = 3.5, 
+            plot_trajectory = T,size_transitions = 1.5, hex_cells = F,label_milestones = T, border_radius_percentage = 0.3 , 
+            color_cells = "grouping")
+```
+
+## Add a root
+
+```{r}
+model_rooted <- model %>% add_root(root_milestone_id = "3")
+```
+
+## Simplify the trajectory
+
+```{r}
+simplified <- simplify_trajectory(model_rooted)
+```
+
+```{r}
+plot_dimred(simplified, grouping = ASC_FAP@meta.data$clusters_name,size_milestones = 3.5, 
+            plot_trajectory = T,size_transitions = 1.5, hex_cells = F,label_milestones = F, border_radius_percentage = 0.3 , 
+            color_cells = "grouping") &
+  scale_color_manual( values = color)
+```
+
+## 2D graph
+
+```{r}
+plot_graph(model,  color_cells = "grouping", grouping = ASC_FAP@meta.data$subpop, size_trajectory =1.5, size_milestones = 4, label_milestones = T,size_cells = 3,
+           arrow = grid::arrow(length = grid::unit(0.5, "cm"), type = "closed"))&
+  scale_color_manual( values = color)
+```
+
+## Topology
+
+```{r}
+plot_topology(simplified, color_milestones = c("auto", "given",
+                                               "cubeHelix", "Set3", "rainbow"), milestones = NULL, layout = NULL)
+```
+
+## Bloc
+
+```{r}
+plot_dimred(
+  simplified, 
+  expression_source = dataset$expression, 
+  color_cells = "grouping",
+  feature_oi = "Prg4",
+  color_density = "grouping",
+  grouping = ASC_FAP@meta.data$clusters_name,
+  label_milestones = FALSE
+) +  scale_color_viridis(discrete=TRUE, option="plasma")
+```
+
+## Dendogramme
+
+```{r}
+plot_dendro(simplified, color_cells = "grouping", grouping = ASC_FAP@meta.data$clusters_name)
+```
+
+## Heatmap
+
+-   features top 40 :
+
+```{r}
+overall_feature_importances <- dynfeature::calculate_overall_feature_importance(simplified,  expression_source = dataset$expression)
+features <- overall_feature_importances %>% 
+  top_n(40, importance) %>% 
+  pull(feature_id)
+```
+
+```{r}
+plot_heatmap(simplified, expression_source = dataset$expression, features_oi = features,
+             grouping = ASC_FAP@meta.data$clusters_name,heatmap_type = "tiled", color_cells = "grouping", 
+             groups = color)
+```
+
+-   branch features :
+
+```{r}
+branch_feature_importance <- calculate_branch_feature_importance(model ,expression_source = dataset$expression)
+features <- branch_feature_importance %>% 
+  filter(to == "4") %>% 
+  filter(from == "5") %>% 
+  top_n(20, importance) %>%
+  pull(feature_id)
+
+```
+
+```{r}
+plot_heatmap(model_rooted,expression_source = dataset$expression, features_oi = features)+ scale_fill_manual( values = color)
+```
+
+## Feature plot
+
+```{r}
+plot_dimred(simplified, feature_oi = "Cd248", expression_source = dataset$expression,size_milestones = 3, size_transitions = 1, label_milestones = F)
+```
+
+```{r}
+features <- c("Col1a2", "C2", "Ces2g", "Il6")
+map(features, function(features) {
+  plot_dimred(model, expression_source = dataset$expression, feature_oi = features,
+              label_milestones = FALSE, size_milestones = 1.5, size_transitions = 1,
+              arrow = grid::arrow(length = grid::unit(0.1, "cm"), type = "closed"),
+              size_cells = 1.5) +
+    theme(legend.position = "none") +
+    ggtitle(features)
+}) %>% patchwork::wrap_plots()
+```
+
+## Connectivity probability plot trajectory
+```{r}
+milestone_network <- simplified$milestone_network
+
+# Invert edge lengths to obtain raw connectivity values
+milestone_network <- milestone_network %>%
+  mutate(connectivity = 1 / length)
+
+# Replace infinite connectivity values resulting from zero edge lengths with NA
+milestone_network <- milestone_network %>%
+  mutate(connectivity = ifelse(is.infinite(connectivity), NA, connectivity))
+
+# Normalize connectivity values across outgoing edges for each source node
+milestone_network <- milestone_network %>%
+  group_by(from) %>%
+  mutate(probability = connectivity / sum(connectivity, na.rm = TRUE)) %>%
+  ungroup()
+
+# Inspect the resulting milestone network
+milestone_network
+
+library(igraph)
+library(ggraph)
+
+# Create a directed igraph object from the milestone network
+milestone_graph <- graph_from_data_frame(milestone_network, directed = TRUE)
+
+# Visualize the milestone network using normalized connectivity values
+ggraph(milestone_graph, layout = "fr") +
+  geom_edge_link(aes(width = probability, label = round(probability, 2))) +
+  geom_node_label(aes(label = name)) +
+  theme_minimal()
+
+# Visualize the milestone network using raw connectivity values
+ggraph(milestone_graph, layout = "fr") +
+  geom_edge_link(aes(width = connectivity, label = round(connectivity, 2))) +
+  geom_node_label(aes(label = name)) +
+  theme_minimal()
+```
+
