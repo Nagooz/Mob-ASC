@@ -1,0 +1,630 @@
+---
+title: "ASC_FAP_UMAP_gene_selection"
+author: "Margaux Labrosse"
+date: "2024-10-22"
+output:
+  md_document:
+    variant: gfm
+---
+
+# Plotting ASC & FAP based on their specific genes
+
+by Margaux Labrosse
+
+## Library
+
+```{r}
+library(dplyr)
+library(Seurat)
+library(patchwork)
+library(ggplot2)
+library(ggrepel)
+library(clustree)
+library(ggforce) 
+library(SCpubr)
+
+#BiocManager::install("glmGamPoi")
+library(glmGamPoi)
+library(GenomeInfoDbData)
+
+options(future.globals.maxSize = 40000 * 1024^2) #change the max size of global objects passed to an item
+
+```
+
+## Find the genes deferentially expressed between ASC and FAP without injury
+
+```{r}
+ASC_FAP_integrated <- readRDS("Q:/Margaux_Labrosse/THESE/GitHub/ASC_FAP/240122_ASC_FAP_nodoublets_inte_CCA_Cd.rds")
+```
+
+```{r}
+ASC_FAP_integrated <- PrepSCTFindMarkers(ASC_FAP_integrated)
+```
+
+```{r}
+ASC_FAP_integrated <- subset(ASC_FAP_integrated , orig.ident == "ASC_NI" | orig.ident == "FAP_NI")
+```
+
+```{r}
+DefaultAssay(ASC_FAP_integrated) <- "SCT"
+Idents(ASC_FAP_integrated) <- "celltype"
+all_markers <- FindAllMarkers(ASC_FAP_integrated, slot= "data", min.pct = 0.1, 
+                                        logfc.threshold = 0.58,recorrect_umi = F)
+```
+
+```{r}
+#Rearrange the columns to be more intuitive
+all_markers <- all_markers[ , c(6, 7, 2:4, 1, 5)]
+# Order the rows by log2FC
+all_markers <- all_markers %>%
+  dplyr::arrange(cluster, desc(avg_log2FC))
+```
+
+```{r}
+markers <- subset(all_markers, cluster == "ASC")
+markers <- markers$gene
+```
+
+# Subset those diferentially expressed genes
+
+```{r}
+ASC_FAP_reduced <- subset(ASC_FAP_integrated, features = markers)
+```
+
+## Normalization
+
+```{r}
+ASC_FAP_reduced <- SCTransform(ASC_FAP_reduced, verbose = FALSE, vars.to.regress = "mitoRatio", vst.flavor = "v2")
+
+```
+
+## Run PCA
+
+```{r}
+ASC_FAP_reduced <- RunPCA(ASC_FAP_reduced, features = markers)
+```
+
+## Plotting
+
+```{r}
+DimPlot(ASC_FAP_reduced, reduction = "pca", group.by = "celltype") + ggtitle("PCA Plot")
+
+```
+
+```{r}
+DimPlot(ASC_FAP_reduced, reduction = "pca", group.by = "clusters_name") + ggtitle("PCA Plot")
+```
+
+## Genes contribution to principal components
+
+```{r}
+# Visualize the top genes that contribute to PC1
+VizDimLoadings(ASC_FAP_reduced, dims = 1, reduction = "pca")
+```
+
+```{r}
+VizDimLoadings(ASC_FAP_reduced, dims = 2, reduction = "pca")
+```
+
+```{r}
+DimHeatmap(ASC_FAP_reduced, dims = 1, balanced = TRUE)
+```
+
+## Check some genes
+
+```{r}
+FeaturePlot(ASC_FAP_reduced, features = "Cxcl10", reduction = "pca") + 
+  ggtitle("PCA with Gene Expression")
+```
+
+```{r}
+FeaturePlot(ASC_FAP_reduced, features = "Myoc", reduction = "pca") + 
+  ggtitle("PCA with Gene Expression")
+```
+
+```{r}
+FeaturePlot(ASC_FAP_reduced, features = "Cd9", reduction = "pca") + 
+  ggtitle("PCA with Gene Expression")
+```
+
+## Elbow plot
+
+```{r}
+ElbowPlot(ASC_FAP_reduced)
+```
+
+```{r}
+# Determine percent of variation associated with each PC
+pct <- ASC_FAP_reduced[["pca"]]@stdev / sum(ASC_FAP_reduced[["pca"]]@stdev) * 100
+
+# Calculate cumulative percents for each PC
+cumu <- cumsum(pct)
+
+# Determine which PC exhibits cumulative percent greater than 90% and % variation associated with the PC as less than 5
+co1 <- which(cumu > 90 & pct < 5)[1]
+
+co1
+```
+
+```{r}
+# Determine the difference between variation of PC and subsequent PC
+co2 <- sort(which((pct[1:length(pct) - 1] - pct[2:length(pct)]) > 0.1), decreasing = T)[1] + 1
+
+# last point where change of % of variation is more than 0.1%.
+co2
+```
+
+## Plot an UMAP
+
+```{r}
+ASC_FAP_reduced <- RunUMAP(ASC_FAP_reduced, dims = 1:17)
+
+```
+
+```{r}
+ASC_FAP_reduced <- FindNeighbors(ASC_FAP_reduced, reduction = "pca", dims = 1:17)
+ASC_FAP_reduced <- FindClusters(ASC_FAP_reduced, resolution = 0.5)
+```
+
+```{r}
+plots <- DimPlot(ASC_FAP_reduced, reduction = "umap", group.by = c("celltype"), label = TRUE, label.size = 5, pt.size = 0.6)
+plots & theme(legend.position = "right") & guides(color = guide_legend(  override.aes = list(size = 3)))
+```
+
+```{r}
+plots <- DimPlot(ASC_FAP_reduced, reduction = "umap", group.by = c("clusters_name"), label = TRUE, label.size = 5, pt.size = 0.6)
+plots & theme(legend.position = "right") & guides(color = guide_legend(  override.aes = list(size = 3)))
+```
+
+# Do PCA with the genes diff expressed between ASC and FAP
+
+```{r}
+ASC_FAP_integrated <- SCTransform(ASC_FAP_integrated, verbose = FALSE, vars.to.regress = "mitoRatio", vst.flavor = "v2")
+```
+
+```{r}
+ASC_FAP_integrated <- RunPCA(ASC_FAP_integrated, features = markers)
+```
+
+```{r}
+DimPlot(ASC_FAP_integrated, reduction = "pca", group.by = "celltype") + ggtitle("PCA Plot")
+```
+
+```{r}
+DimPlot(ASC_FAP_integrated, reduction = "pca", group.by = "clusters_name") + ggtitle("PCA Plot")
+```
+
+```{r}
+DimHeatmap(ASC_FAP_integrated, dims = 1, balanced = TRUE)
+```
+
+```{r}
+DimHeatmap(ASC_FAP_integrated, dims = 2, balanced = TRUE)
+```
+
+## Do it on NI and Inj
+
+```{r}
+ASC_FAP_integrated <- readRDS("Q:/Margaux_Labrosse/THESE/GitHub/ASC_FAP/240122_ASC_FAP_nodoublets_inte_CCA_Cd.rds")
+
+```
+
+```{r}
+ASC_FAP_reduced <- subset(ASC_FAP_integrated, features = markers)
+```
+
+```{r}
+ASC_FAP_reduced <- SCTransform(ASC_FAP_reduced, verbose = FALSE, vars.to.regress = "mitoRatio", vst.flavor = "v2")
+
+```
+
+```{r}
+ASC_FAP_reduced <- RunPCA(ASC_FAP_reduced, features = markers)
+```
+
+```{r}
+DimPlot(ASC_FAP_reduced, reduction = "pca", group.by = "celltype") + ggtitle("PCA Plot")
+
+```
+
+```{r}
+DimPlot(ASC_FAP_reduced, reduction = "pca", group.by = "orig.ident") + ggtitle("PCA Plot")
+
+```
+
+## Look at KikGR+ FAPs in PCA
+
+```{r}
+Idents(ASC_FAP_reduced) <- "KikGR_high_poscells"
+ASC_FAP_reduced$KikGR_high_poscells <- factor(ASC_FAP_reduced$KikGR_high_poscells,
+                                       levels = c( "KikGR-","High_KikGR+"))
+Idents(ASC_FAP_reduced) <- "KikGR_high_poscells"
+DimPlot(ASC_FAP_reduced, 
+        reduction = "pca",
+        group.by = "KikGR_high_poscells", 
+        order = T, 
+        pt.size = 1.5, 
+        cols = c("gray", "greenyellow")) + ggtitle("KikGR+ cells in FAP")
+
+```
+
+```{r}
+pca_data <- Embeddings(ASC_FAP_reduced, "pca")  # Get PCA embeddings
+pca_data <- as.data.frame(pca_data)  # Convert to data frame
+pca_data$orig.ident <- ASC_FAP_reduced$orig.ident
+
+cols <- c("FAP_Inj" = "lightseagreen","FAP_NI"= "green","ASC_Inj" ="darkmagenta","ASC_NI" =  "plum2")
+
+
+centers <- pca_data %>%
+  group_by(orig.ident) %>%
+  summarise(PC_1 = mean(PC_1), PC_2 = mean(PC_2))
+
+ggplot(pca_data, aes(x = PC_1, y = PC_2, color = orig.ident)) +
+  geom_point(alpha = 0.5) +  # Points for each sample
+  geom_mark_ellipse(aes(group = orig.ident, color = orig.ident),  # Use color aesthetic for ellipse
+                    fill = NA,  # No fill color
+                    linetype = "dotted",  # Make the ellipse lines dotted
+                    size = 1.2) +  # Line size
+  geom_point(data = centers, aes(x = PC_1, y = PC_2), 
+             size = 4, shape = 3, color = "black") +  
+  theme_minimal() +
+  labs(title = "PCA Plot with Dotted Colored Ellipses and Centers", 
+       x = "PC 1", 
+       y = "PC 2") +
+  theme(legend.position = "right")+
+  scale_color_manual(values = cols)
+```
+
+## Plot PCA with an ellipse
+
+```{r}
+library(ordr)
+ggplot(pca_data, aes(PC_1, PC_2, color = orig.ident)) + 
+  geom_point(alpha = 0.15) +
+  theme_bw()+
+  stat_ellipse(linetype = "longdash", 
+               size = 1.2)+
+  scale_color_manual(values = cols) +
+  scale_fill_manual(values = cols)+
+  coord_fixed()+
+  stat_center(fun.center = "mean", size = 3, shape = "triangle", show.legend = F)
+```
+
+```{r}
+library(ggExtra)
+```
+
+```{r}
+# Your PCA plot
+pca_plot <- ggplot(pca_data, aes(PC_1, PC_2, color = orig.ident)) + 
+  geom_point(alpha = 0.15) +
+  theme_bw() +
+  stat_ellipse(linetype = "longdash", size = 1.2) +
+  scale_color_manual(values = cols) +
+  scale_fill_manual(values = cols) +
+  coord_fixed() +
+  stat_summary(fun = mean, geom = "point", size = 3, shape = "triangle", show.legend = FALSE)
+
+# Add marginal box plots
+pca_with_marginals <- ggMarginal(pca_plot, type = "boxplot", margins = "both", groupColour = TRUE, groupFill = TRUE)
+
+# Print the plot
+print(pca_with_marginals)
+
+```
+
+```{r}
+# Your PCA plot with points and ellipses
+pca_plot <- ggplot(pca_data, aes(PC_1, PC_2, color = orig.ident)) + 
+  geom_point(alpha = 0.15) +  # Keep points as circles
+  theme_bw() +
+  stat_ellipse(linetype = "longdash", size = 1.2) +  # Add ellipses
+  scale_color_manual(values = cols) +
+  scale_fill_manual(values = cols) +
+  coord_fixed() +
+  stat_summary(fun = mean, geom = "point", size = 3, shape = 2, show.legend = FALSE)  # Triangles only for centers
+
+# Add marginal box plots with axis
+pca_with_marginals <- ggMarginal(pca_plot, 
+                                 type = "boxplot", 
+                                 margins = "both", 
+                                 groupColour = TRUE, 
+                                 groupFill = TRUE, 
+                                 size = 5)  # Adjust size of marginal plots
+
+# Print the final plot
+print(pca_with_marginals)
+```
+
+```{r}
+library("ggpubr")
+
+# Scatter plot colored by groups ("Species")
+sp <- ggscatter(pca_data, x = "PC_1", y = "PC_2", color = "orig.ident",palette = cols,
+                size = 1, alpha = 0.2, ggtheme = theme_bw()) +  # Ensures equal scaling for both axes
+  theme(
+    panel.background = element_blank(),    # Remove background
+    panel.grid = element_blank(),          # Remove grid lines
+    axis.line = element_blank(),           # Remove axis lines
+    panel.border = element_rect(colour = "black", fill = NA, size = 0.5)  # Keep a black frame
+  )            
+# Marginal boxplot of x (top panel) and y (right panel)
+xplot <- ggboxplot(pca_data, x = "orig.ident", y = "PC_1", color = "orig.ident", fill = "orig.ident", palette = cols,
+                   alpha = 0.5, ggtheme = theme_bw())+
+  rotate()+  # Ensures equal scaling for both axes
+  theme(
+    panel.background = element_blank(),    # Remove background
+    panel.grid = element_blank(),          # Remove grid lines
+    axis.line = element_blank(),           # Remove axis lines
+    panel.border = element_rect(colour = "black", fill = NA, size = 0.5)  # Keep a black frame
+  )   
+yplot <- ggboxplot(pca_data, x = "orig.ident", y = "PC_2", color = "orig.ident", fill = "orig.ident",  palette = cols,
+                   alpha = 0.5, ggtheme = theme_bw())+  # Ensures equal scaling for both axes
+  theme(
+    panel.background = element_blank(),    # Remove background
+    panel.grid = element_blank(),          # Remove grid lines
+    axis.line = element_blank(),           # Remove axis lines
+    panel.border = element_rect(colour = "black", fill = NA, size = 0.5)  # Keep a black frame
+  )   
+# Cleaning the plots
+sp <- sp + rremove("legend")
+yplot <- yplot + clean_theme() + rremove("legend")
+xplot <- xplot + clean_theme() + rremove("legend")
+# Arranging the plot using cowplot
+library(cowplot)
+plot_grid(xplot, NULL, sp, yplot, ncol = 2, align = "hv", 
+          rel_widths = c(2, 1), rel_heights = c(1, 2))
+```
+
+```{r}
+DimPlot(ASC_FAP_reduced, reduction = "pca", group.by = "clusters_name") + ggtitle("PCA Plot")
+```
+
+```{r}
+Idents(ASC_FAP_reduced) <- "clusters_name"
+# First, create a DimPlot
+p <- DimPlot(ASC_FAP_reduced, reduction = "pca", label = TRUE)
+
+# Specify the cluster you want to highlight
+highlight_cluster <- "FAP_Mki67+"  # Change this to your cluster of interest
+# Extract UMAP coordinates
+pca_coords <- Embeddings(ASC_FAP_reduced, reduction = "pca")
+
+# Combine UMAP coordinates with metadata
+pca_coords <- as.data.frame(pca_coords)
+pca_coords$clusters_name <- ASC_FAP_reduced$clusters_name  # Add the clusters to the data frame
+
+# Highlight the specific cluster
+p + geom_point(data = subset(pca_coords, clusters_name == highlight_cluster),
+               aes(x = PC_1, y = PC_2), color = "red", size = 2, alpha = 0.7) +
+  theme_minimal()
+```
+
+## Highlight certain clusters
+
+```{r}
+# Specify the cluster you want to highlight
+highlight_cluster <- "Limch1+"
+
+# Highlight the specific cluster
+p + geom_point(data = subset(pca_coords, clusters_name == highlight_cluster),
+               aes(x = PC_1, y = PC_2), color = "red", size = 2, alpha = 0.7) +
+  theme_minimal()
+```
+
+```{r}
+# Specify the cluster you want to highlight
+highlight_cluster <- "ASC_Mki67+"
+
+# Highlight the specific cluster
+p + geom_point(data = subset(pca_coords, clusters_name == highlight_cluster),
+               aes(x = PC_1, y = PC_2), color = "red", size = 2, alpha = 0.7) +
+  theme_minimal()
+```
+
+```{r}
+# Specify the cluster you want to highlight
+highlight_cluster <- "Pi16+"
+
+# Highlight the specific cluster
+p + geom_point(data = subset(pca_coords, clusters_name == highlight_cluster),
+               aes(x = PC_1, y = PC_2), color = "red", size = 2, alpha = 0.7) +
+  theme_minimal()
+```
+
+```{r}
+# Specify the cluster you want to highlight
+highlight_cluster <- "Fosl1+"
+
+# Highlight the specific cluster
+p + geom_point(data = subset(pca_coords, clusters_name == highlight_cluster),
+               aes(x = PC_1, y = PC_2), color = "red", size = 2, alpha = 0.7) +
+  theme_minimal()
+```
+
+```{r}
+# Specify the cluster you want to highlight
+highlight_cluster <- "Hsd11b1+"
+
+# Highlight the specific cluster
+p + geom_point(data = subset(pca_coords, clusters_name == highlight_cluster),
+               aes(x = PC_1, y = PC_2), color = "red", size = 2, alpha = 0.7) +
+  theme_minimal()
+```
+
+```{r}
+# Specify the cluster you want to highlight
+highlight_cluster <- "Hmcn1+"
+
+# Highlight the specific cluster
+p + geom_point(data = subset(pca_coords, clusters_name == highlight_cluster),
+               aes(x = PC_1, y = PC_2), color = "red", size = 2, alpha = 0.7) +
+  theme_minimal()
+```
+
+```{r}
+# Specify the cluster you want to highlight
+highlight_cluster <- "Vit+"
+
+# Highlight the specific cluster
+p + geom_point(data = subset(pca_coords, clusters_name == highlight_cluster),
+               aes(x = PC_1, y = PC_2), color = "red", size = 2, alpha = 0.7) +
+  theme_minimal()
+```
+
+```{r}
+DimHeatmap(ASC_FAP_reduced, dims = c(1,2), balanced = TRUE)
+```
+
+```{r}
+VizDimLoadings(ASC_FAP_reduced, dims = 1, reduction = "pca")
+```
+
+## Plot some genes expression
+
+```{r}
+FeaturePlot(ASC_FAP_reduced, features = "Ccl2", reduction = "pca") + 
+  ggtitle("PCA with Gene Expression")
+```
+
+```{r}
+FeaturePlot(ASC_FAP_reduced, features = "Prg4", reduction = "pca") + 
+  ggtitle("PCA with Gene Expression")
+```
+
+```{r}
+FeaturePlot(ASC_FAP_reduced, features = "Pi16", reduction = "pca") + 
+  ggtitle("PCA with Gene Expression")
+```
+
+```{r}
+VizDimLoadings(ASC_FAP_reduced, dims = 2, reduction = "pca")
+```
+
+```{r}
+ElbowPlot(ASC_FAP_reduced)
+```
+
+## Plot scatter plot of cells along PC1 and PC2
+
+```{r}
+pca_embeddings <- Embeddings(ASC_FAP_reduced, reduction = "pca")
+
+# Create a data frame containing the PC1 values and a cell index (or other info)
+pc_data <- data.frame(Cell = 1:nrow(pca_embeddings), 
+                      PC1 = pca_embeddings[, 1], 
+                      PC2 = pca_embeddings[, 2],
+                      Condition = ASC_FAP_reduced$orig.ident)
+
+cols <- c("FAP_Inj" = "lightseagreen","FAP_NI"= "green","ASC_Inj" ="darkmagenta","ASC_NI" =  "plum2")
+# Scatter plot of cells along PC1
+ggplot(pc_data, aes(x = Cell, y = PC1, color = Condition)) +
+  geom_point(alpha = 0.6) +
+  labs(title = "Cells along PC1 : Response to muscle Injury", x = "Cell index", y = "PC1") +
+  theme_minimal() +
+  scale_color_manual(values = cols)
+```
+
+-   The **cells on the positive side of PC1** appear to have a **more regulatory role**, focusing on **chronic immune responses, lipid metabolism, and balanced ECM remodeling**. It is likely involved in long-term tissue maintenance, regeneration, and antiviral defenses. This population manages inflammation more subtly and may be engaged in resolving inflammation and preventing excessive fibrosis.
+
+-   The **cells on the negative side of PC1** seem to be **highly active in acute immune responses, oxidative stress management, and rapid tissue repair**. They appear to respond to immediate damage or infection, focusing on inflammation and tissue protection.
+
+```{r}
+# Scatter plot of cells along PC1
+ggplot(pc_data, aes(x = Cell, y = PC2, color = Condition)) +
+  geom_point(alpha = 0.6) +
+  labs(title = "Cells along PC2 : ASC vs FAP identity", x = "Cell index", y = "PC2") +
+  theme_minimal() +
+  scale_color_manual(values = cols)
+```
+
+-   The **cells on the positive side of PC1** are more FAP-like
+
+-   The **cells on the negative side of PC1** are more ASC-like
+
+## Plot some genes linked to ASC or FAP
+
+```{r}
+FeaturePlot(ASC_FAP_reduced, features = "Myoc", reduction = "pca") + 
+  ggtitle("PCA with Gene Expression")
+```
+
+```{r}
+FeaturePlot(ASC_FAP_reduced, features = "Ccl2", reduction = "pca") + 
+  ggtitle("PCA with Gene Expression")
+```
+
+```{r}
+FeaturePlot(ASC_FAP_reduced, features = "Cxcl2", reduction = "pca") + 
+  ggtitle("PCA with Gene Expression")
+```
+
+```{r}
+FeaturePlot(ASC_FAP_reduced, features = "Ccl7", reduction = "pca") + 
+  ggtitle("PCA with Gene Expression")
+```
+
+```{r}
+FeaturePlot(ASC_FAP_reduced, features = "Mgp", reduction = "pca") + 
+  ggtitle("PCA with Gene Expression")
+```
+
+## Do UMAP
+
+```{r}
+# Determine percent of variation associated with each PC
+pct <- ASC_FAP_reduced[["pca"]]@stdev / sum(ASC_FAP_reduced[["pca"]]@stdev) * 100
+# Determine the difference between variation of PC and subsequent PC
+co2 <- sort(which((pct[1:length(pct) - 1] - pct[2:length(pct)]) > 0.1), decreasing = T)[1] + 1
+
+# last point where change of % of variation is more than 0.1%.
+co2
+```
+
+```{r}
+ASC_FAP_reduced <- RunUMAP(ASC_FAP_reduced, dims = 1:17)
+ASC_FAP_reduced <- FindNeighbors(ASC_FAP_reduced, reduction = "pca", dims = 1:17)
+ASC_FAP_reduced <- FindClusters(ASC_FAP_reduced, resolution = 0.5)
+```
+
+```{r}
+plots <- DimPlot(ASC_FAP_reduced, reduction = "umap", group.by = c("KikGR_high_poscells"), label = TRUE, label.size = 5, pt.size = 1.5, order = T)
+plots & theme(legend.position = "right") & guides(color = guide_legend(  override.aes = list(size = 3)))
+```
+
+```{r}
+plots <- DimPlot(ASC_FAP_reduced, reduction = "umap", group.by = c("orig.ident"), label = TRUE, label.size = 5, pt.size = 1.5, order = T)
+plots & theme(legend.position = "right") & guides(color = guide_legend(  override.aes = list(size = 3)))
+```
+
+```{r}
+plots <- DimPlot(ASC_FAP_reduced, reduction = "umap", group.by = c("clusters_name"), label = TRUE, label.size = 5, pt.size = 1.5, order = T)
+plots & theme(legend.position = "right") & guides(color = guide_legend(  override.aes = list(size = 3)))
+```
+
+```{r}
+Inj <- subset(ASC_FAP_reduced, condition == "Inj")
+```
+
+```{r}
+plots <- DimPlot(Inj, reduction = "umap", group.by = c("orig.ident"), label = F, label.size = 5, pt.size = 1.5, order = T)
+plots & theme(legend.position = "right") & guides(color = guide_legend(  override.aes = list(size = 3)))&
+  scale_color_manual(values = cols)
+```
+
+```{r}
+SCpubr::do_DimPlot(Inj,
+                    label = T,
+                    pt.size = 2 , 
+                    colors.use  =   cols, 
+                    repel = T, 
+                    contour.position = "top",
+                    legend.position = "top",
+                    legend.text.face = "bold",
+                    group.by = "orig.ident", 
+                    shuffle = F, 
+                    font.size = 19,
+                    label.color = "white", 
+                    label.fill = NULL)
+```

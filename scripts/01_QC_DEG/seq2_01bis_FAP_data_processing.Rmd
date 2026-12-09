@@ -1,0 +1,298 @@
+---
+title: "241218_Musc_FAP_data_processing"
+author: "Margaux Labrosse"
+date: "2024-12-18"
+output:
+  md_document:
+    variant: gfm
+---
+
+# Musc FAP data Processing
+
+### NI, Inj_14h, Inj_24h
+
+by Margaux Labrosse
+
+## Library
+
+```{r}
+library(dplyr)
+library(Seurat)
+library(patchwork)
+library(ggplot2)
+library(ggrepel)
+library(clustree)
+library(scDblFinder)
+library(BiocSingular)
+library(ggthemes)
+library(SCpubr)
+
+
+options(future.globals.maxSize = 40000 * 1024^2) #change the max size of global objects passed to an item
+```
+
+## Data loading
+
+```{r}
+FAP_14h <- readRDS("Q:/Margaux_Labrosse/THESE/240524_scRNA_TAsc_MU_FSC/scAT-Fasc-Musc/02 - rds_reseq/Musc/241218_Musc_FAP_QC_mR0.07_nF1200.rds")
+```
+
+```{r}
+FAP_14h$orig.ident <- "FAP_14h"
+FAP_14h$condition <- "Inj_14h"
+```
+
+## Merge with FAP_NI & FAP_24h
+
+```{r}
+FAP_NI_24h <- readRDS("Q:/Margaux_Labrosse/THESE/GitHub/FAP_QC/240109_FAP_QC_nodoublets.rds")
+```
+
+```{r}
+DefaultAssay(FAP_NI_24h) <- "RNA"
+FAP_NI_24h@assays$integrated <- NULL
+FAP_NI_24h@assays$SCT <- NULL
+```
+
+```{r}
+FAP_NI_24h$condition <- ifelse(FAP_NI_24h$condition == "Inj" , "Inj_24h", "NI")
+FAP_NI_24h$orig.ident <- ifelse(FAP_NI_24h$orig.ident == "FAP_D0" , "FAP_NI", "FAP_24h")
+```
+
+```{r}
+table(FAP_NI_24h$condition)
+table(FAP_NI_24h$orig.ident)
+```
+
+```{r}
+plots <- DimPlot(FAP_NI_24h, reduction = "umap",split.by = "orig.ident", label = TRUE, pt.size =1, order = T)
+plots & theme(legend.position = "top") & guides(color = guide_legend(nrow = 2, byrow = TRUE, 
+                                                                     override.aes = list(size = 3)))
+```
+
+```{r}
+DefaultAssay(FAP_14h) <- "RNA"
+FAP <- merge(FAP_14h, FAP_NI_24h)
+table(FAP$condition)
+```
+
+```{r}
+DefaultAssay(FAP) <- "RNA"
+FAP_int <- SplitObject(FAP, split.by = "orig.ident")
+FAP_int
+for (i in 1:length(FAP_int)) {
+  FAP_int[[i]] <- SCTransform(FAP_int[[i]], verbose = FALSE, vst.flavor = "v2")
+}
+
+features <- SelectIntegrationFeatures(object.list = FAP_int, nfeatures = 3000)
+list <- PrepSCTIntegration(object.list = FAP_int, anchor.features = features, 
+                           verbose = FALSE)
+anchors <- FindIntegrationAnchors(object.list = list, normalization.method = "SCT", 
+                                  anchor.features = features, verbose = FALSE)
+
+FAP_int <- IntegrateData(anchorset = anchors, normalization.method = "SCT", 
+                      verbose = FALSE)
+```
+
+## Reorder
+
+```{r}
+Idents(FAP_int) <- "orig.ident"
+FAP_int$orig.ident <- factor(FAP_int$orig.ident,
+                         levels = c("FAP_NI", "FAP_14h",  "FAP_24h"))
+Idents(FAP_int) <- "orig.ident"
+```
+
+```{r}
+Idents(FAP_int) <- "condition"
+FAP_int$condition <- factor(FAP_int$condition,
+                         levels = c("NI", "Inj_14h",  "Inj_24h"))
+Idents(FAP_int) <- "condition"
+```
+
+## Dimensional reduction
+
+```{r}
+FAP_int <- RunPCA(FAP_int)
+```
+
+```{r}
+FAP_int <- RunUMAP(FAP_int, dims = 1:40,n.neighbors = 5L, min.dist = 0.3)
+```
+
+## Clustering
+
+```{r}
+FAP_int <- FindNeighbors(FAP_int, reduction = "pca", dims = 1:40)
+```
+
+```{r}
+DefaultAssay(FAP_int) <- "integrated"
+FAP_int <-  FindClusters(FAP_int, resolution = 0.5, verbose = FALSE)
+```
+
+## Visualization
+
+```{r, fig.height= 6, fig.width= 8}
+plots <- DimPlot(FAP_int, reduction = "umap",group.by = c("orig.ident",
+                                                       "clusters_name"), 
+                 label = TRUE, pt.size =1, order = T)
+plots & 
+  theme(legend.position = "top") & 
+  guides(color = guide_legend(nrow = 3, byrow = TRUE, override.aes = list(size = 3)))
+```
+
+```{r, fig.height= 5, fig.width= 12}
+plots <- DimPlot(FAP_int, reduction = "umap",group.by = c( "seurat_clusters"), 
+                 split.by = "orig.ident",label = TRUE, pt.size =1, order = T)
+plots & 
+  theme(legend.position = "top") & 
+  guides(color = guide_legend(nrow = 1, byrow = TRUE, override.aes = list(size = 3)))
+```
+
+## Silhouette score
+
+```{r}
+clusters <- FAP_int@active.ident
+distance_matrix <- dist(Embeddings(FAP_int[['pca']])[, 1:40])
+silhouette <- silhouette(as.numeric(clusters), dist = distance_matrix)
+FAP_int@meta.data$silhouette_score <- silhouette[,3]
+```
+
+```{r}
+mean_silhouette_score <- mean(FAP_int@meta.data$silhouette_score)
+```
+
+```{r}
+FAP_int@meta.data %>%
+  mutate(barcode = rownames(.)) %>%
+  arrange(seurat_clusters,-silhouette_score) %>%
+  mutate(barcode = factor(barcode, levels = barcode)) %>%
+  ggplot() +
+  geom_col(aes(barcode, silhouette_score, fill = seurat_clusters), show.legend = FALSE) +
+  geom_hline(yintercept = mean_silhouette_score, color = 'red', linetype = 'dashed') +
+  scale_x_discrete(name = 'Cells') +
+  scale_y_continuous(name = 'Silhouette score') +
+  theme_bw() +
+  theme(
+    axis.title.x = element_blank(),
+    axis.text.x = element_blank(),
+    axis.ticks.x = element_blank(),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank()
+  )
+
+```
+
+## Markers identification
+
+```{r}
+DefaultAssay(FAP_int) <- "SCT"
+FAP_int <- PrepSCTFindMarkers(FAP_int)
+```
+
+```{r}
+Idents(FAP_int) <- "seurat_clusters"
+markers <- FindMarkers(FAP_int, ident.1 = "1", ident.2 = "2")
+
+```
+
+```{r}
+DefaultAssay(FAP_int) <- "SCT"
+Idents(FAP_int) <- "seurat_clusters"
+all_markers <- FindAllMarkers(FAP_int, slot= "data", min.pct = 0.1, logfc.threshold = 0.58, recorrect_umi = F)
+
+#Rearrange the columns to be more intuitive
+all_markers <- all_markers[ , c(6, 7, 2:4, 1, 5)]
+# Order the rows by log2FC
+all_markers <- all_markers %>%
+  dplyr::arrange(cluster, desc(avg_log2FC))
+```
+
+```{r}
+write.csv2(all_markers, 
+           file = "Q:/Margaux_Labrosse/THESE/240524_scRNA_TAsc_MU_FSC/reseq/Musc_FAP/241218_Musc_FAP_allmarkers_NI_Inj_seurat_clust.csv", 
+           quote = FALSE, 
+           row.names = FALSE)
+```
+
+```{r, fig.width=8 , fig.height= 9}
+all_markers %>%
+    group_by(cluster) %>%
+    dplyr::filter(pct.1 > 0.6 & pct.2 <0.4) %>%
+    slice_head(n = 10) %>%
+    ungroup() -> top10
+DoHeatmap(FAP_int, features = top10$gene) + NoLegend()
+```
+
+```{r, fig.width=12 , fig.height= 18}
+FeaturePlot(FAP_int, slot="data", c("Ccnd1", "Gsto1", "Tnc", "Cxcl2"), pt.size = 1, cols = c("lightblue", "red"), 
+            label = TRUE, order = T, split.by = "orig.ident")
+```
+
+```{r}
+VlnPlot(FAP_int, features = "Tnc", pt.size = 0)& 
+  geom_boxplot(width=0.15, alpha = 0.5) & 
+  theme(axis.text.x = element_text(angle = 45, hjust = 1,size = 10),legend.position = 'none', plot.title = element_text(size = 12), axis.title.x = element_blank()) 
+```
+
+```{r, fig.width=12 , fig.height= 4}
+DefaultAssay(FAP_int) <- "SCT"
+FeaturePlot(FAP_int, slot="data", c("Hsd11b1"), pt.size = 1, cols = c("lightblue", "red"), 
+            label = TRUE, order = T, split.by = "orig.ident")
+```
+
+```{r, fig.width=12 , fig.height= 4}
+DefaultAssay(FAP_int) <- "SCT"
+
+FeaturePlot(FAP_int, slot="data", c("Cilp"), pt.size = 1, cols = c("lightblue", "red"), 
+            label = TRUE, order = T, split.by = "orig.ident")
+```
+
+## Save RDS : SCT & CCA integration
+
+```{r}
+# saveRDS(FAP_int, "Q:/Margaux_Labrosse/THESE/240524_scRNA_TAsc_MU_FSC/scAT-Fasc-Musc/02 - rds_reseq/Musc/241218_Musc_FAP_NI_Inj_SCT_int.rds")
+```
+
+# SCT normalize
+
+```{r}
+FAP <- RunPCA(FAP)
+```
+
+```{r}
+FAP <- RunUMAP(FAP, dims = 1:40,n.neighbors = 5L, min.dist = 0.3)
+```
+
+```{r}
+FAP <- FindNeighbors(FAP, reduction = "pca", dims = 1:40)
+```
+
+```{r}
+FAP <- FindClusters(FAP, resolution = 0.35)
+```
+
+```{r, fig.height= 6, fig.width= 8}
+plots <- DimPlot(FAP, reduction = "umap",group.by = c("orig.ident",
+                                                       "clusters_name"), 
+                 label = TRUE, pt.size =1, order = T)
+plots & 
+  theme(legend.position = "top") & 
+  guides(color = guide_legend(nrow = 3, byrow = TRUE, override.aes = list(size = 3)))
+```
+
+```{r}
+Idents(FAP) <- "condition"
+FAP$condition <- factor(FAP$condition,
+                         levels = c("NI", "Inj_14h",  "Inj_24h"))
+Idents(FAP) <- "condition"
+```
+
+```{r, fig.height= 5, fig.width= 12}
+plots <- DimPlot(FAP, reduction = "umap",group.by = c( "seurat_clusters"), 
+                 split.by = "condition",label = TRUE, pt.size =1, order = T)
+plots & 
+  theme(legend.position = "top") & 
+  guides(color = guide_legend(nrow = 1, byrow = TRUE, override.aes = list(size = 3)))
+```

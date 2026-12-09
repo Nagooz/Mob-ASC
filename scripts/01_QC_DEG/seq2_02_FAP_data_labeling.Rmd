@@ -1,0 +1,139 @@
+---
+title: "241218_Musc_FAP_data_labeling"
+author: "Margaux Labrosse"
+date: "2024-12-18"
+output:
+  md_document:
+    variant: gfm
+---
+
+# Musc FAP data labeling
+
+### NI, Inj_14h, Inj_24h
+
+by Margaux Labrosse
+
+## Library
+
+```{r}
+library(dplyr)
+library(Seurat)
+library(patchwork)
+library(ggplot2)
+library(ggrepel)
+library(clustree)
+library(scDblFinder)
+library(BiocSingular)
+library(ggthemes)
+library(SCpubr)
+
+
+options(future.globals.maxSize = 40000 * 1024^2) #change the max size of global objects passed to an item
+```
+
+## Data loading
+
+```{r}
+FAP_int <- readRDS("Q:/Margaux_Labrosse/THESE/240524_scRNA_TAsc_MU_FSC/scAT-Fasc-Musc/02 - rds_reseq/Musc/241218_Musc_FAP_NI_Inj_SCT_int.rds")
+```
+
+```{r}
+plots <- DimPlot(FAP_int, reduction = "umap",group.by = c( "seurat_clusters"),label = TRUE, pt.size =1, order = T)
+plots & 
+  theme(legend.position = "top") & 
+  guides(color = guide_legend(nrow = 1, byrow = TRUE, override.aes = list(size = 3)))
+```
+
+## Renaming
+
+```{r}
+Idents(FAP_int)<- "seurat_clusters"
+new.cluster.ids <- c("Fosl1+_L", "Hmcn1+_L", "Hmcn1+_H" ,"Tnc+", "FAP_Mki67+" , "Pi16+","Hsd11b1+","C7+" , "Fosl1+_H", "Smim41+", "Smim41+" )
+
+names(new.cluster.ids) <- levels(FAP_int)
+
+FAP_int <- RenameIdents(FAP_int, new.cluster.ids)
+```
+
+```{r}
+DimPlot(FAP_int, reduction = "umap", label = TRUE,label.size = 5, pt.size = 0.7)
+```
+
+```{r}
+FAP_int$clusters_name <- FAP_int@active.ident
+```
+
+## Reordering
+
+```{r}
+Idents(FAP_int) <- "clusters_name"
+FAP_int$clusters_name <- factor(FAP_int$clusters_name,
+                              levels = c("C7+", "Hmcn1+_H", "Hmcn1+_L", "Hsd11b1+","Smim41+",  "Pi16+", "Tnc+", "Fosl1+_L", "Fosl1+_H", "FAP_Mki67+" ))
+Idents(FAP_int) <- "clusters_name"
+```
+
+## Visualization
+
+```{r}
+palette <- c("C7+" = "#FFCC00", "Hmcn1+_H" = "#8fd175", "Hmcn1+_L" = "#8db600",
+                                 "Pi16+" = "#DDCC77", "Hsd11b1+" = "darkgreen",
+                                 "Smim41+" = "#B2912F", "Tnc+" = "#4b6a53", "Fosl1+_L" = "cyan4", "Fosl1+_H" = "#0067a5" , "FAP_Mki67+" = "lightblue3")
+scales::show_col(palette)
+```
+
+```{r , fig.width= 7 , fig.height= 10}
+Idents(FAP_int) <- "clusters_name"
+SCpubr::do_DimPlot(FAP_int, 
+                   label = TRUE, pt.size = 2 , label.color = "white",
+                   label.fill = NULL, repel = T, contour.position = "top",
+                   legend.position = "top", legend.text.face = "bold",group.by = "clusters_name", colors.use = palette, shuffle = T)
+```
+
+```{r, fig.width = 4, fig.height= 5}
+ggplot(FAP_int@meta.data, aes(x=condition, fill= clusters_name)) + geom_bar(position = "fill") +
+  scale_fill_manual(values = palette)+ ylab("subpopulation ratio") + xlab("") + labs(fill='') + theme( panel.grid.major = element_blank(),
+                                                                                                   panel.grid.minor = element_blank(),
+                                                                                                   panel.background = element_blank(),
+                                                                                                   panel.border = element_rect( fill = NA, 
+                                                                                                                                size = 1),
+                                                                                                  axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+## By condition
+
+```{r}
+FAP_NI <- subset(FAP_int, condition == "NI")
+FAP_14h <- subset(FAP_int, condition == "Inj_14h")
+FAP_24h <- subset(FAP_int, condition == "Inj_24h")
+```
+
+```{r , fig.width= 5 , fig.height= 6}
+SCpubr::do_DimPlot(FAP_NI, 
+                   label = TRUE, pt.size = 2 , label.color = "white",
+                   label.fill = NULL, repel = T, contour.position = "top",
+                   legend.position = "top", legend.text.face = "bold",group.by = "clusters_name", colors.use = palette,  font.size = 10)
+```
+
+```{r , fig.width= 5 , fig.height= 6}
+SCpubr::do_DimPlot(FAP_14h, 
+                   label = TRUE, pt.size = 2 , label.color = "white",
+                   label.fill = NULL, repel = T, contour.position = "top",
+                   legend.position = "top", legend.text.face = "bold",group.by = "clusters_name", colors.use = palette,  font.size = 10)
+```
+
+```{r , fig.width= 5 , fig.height= 7}
+SCpubr::do_DimPlot(FAP_24h, 
+                   label = TRUE, pt.size = 2 , label.color = "white",
+                   label.fill = NULL, repel = T, contour.position = "top",
+                   legend.position = "top", legend.text.face = "bold",group.by = "clusters_name", colors.use = palette,  font.size = 10)
+```
+
+## Save RDS : labeled
+
+```{r}
+# saveRDS(FAP_int, "Q:/Margaux_Labrosse/THESE/240524_scRNA_TAsc_MU_FSC/scAT-Fasc-Musc/02 - rds_reseq/Musc/241218_Musc_FAP_NI_Inj_SCT_int_labeled.rds")
+```
+
+```{r}
+FAP_int <- readRDS("Q:/Margaux_Labrosse/THESE/240524_scRNA_TAsc_MU_FSC/scAT-Fasc-Musc/02 - rds_reseq/Musc/241218_Musc_FAP_NI_Inj_SCT_int_labeled.rds")
+```

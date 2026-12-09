@@ -1,0 +1,553 @@
+---
+title: "250116_DEG_ASC"
+author: "Margaux Labrosse"
+date: "2025-01-16"
+output:
+  md_document:
+    variant: gfm
+---
+
+# Differentially Expressed Genes in ASC through muscle injury
+
+### ASC \| NI , Inj_14h, Inj_24h
+
+by Margaux Labrosse
+
+## Library
+
+```{r}
+library(dplyr)
+library(Seurat)
+library(patchwork)
+library(ggplot2)
+library(ggrepel)
+library(clustree)
+library(ggthemes)
+library(SCpubr)
+library(paletteer)
+library(gridExtra)
+
+options(future.globals.maxSize = 40000 * 1024^2) #change the max size of global objects passed to an item
+```
+
+## Data loading
+
+```{r}
+ASC <- readRDS("R:/Margaux_Labrosse/THESE/240524_scRNA_TAsc_MU_FSC/scAT-Fasc-Musc/02 - rds_reseq/scAT/241210_TAsc_ASC_QC_mR0.07_nF1000_labeled.rds")
+```
+
+## Color palette
+
+```{r}
+palette_ASC <- c("ASC_Mki67+" = "magenta", "Limch1+" = "plum3",
+           "Lgr5+" = "purple4", "Fgf10+" = "brown4","Vit+" = "#FF6666")
+scales::show_col(palette_ASC)
+```
+
+## Check data
+
+```{r , fig.width= 5 , fig.height= 6}
+SCpubr::do_DimPlot(ASC, 
+                   label = TRUE, pt.size = 2 , label.color = "white",
+                   label.fill = NULL, repel = T, contour.position = "top",
+                   legend.position = "top", legend.text.face = "bold",group.by = "clusters_name", colors.use = palette_ASC, shuffle = T)
+```
+
+# LOESS regression for gene
+
+## Prepare the objects
+
+```{r}
+data <- data.frame(t(ASC@assays$SCT@data),stringsAsFactors = TRUE)
+data$condition <- as.factor(ASC$condition)
+data$clusters_name <- as.factor(ASC$clusters_name)
+```
+
+```{r}
+lat.order.levels <- c("NI", "Inj_14h", "Inj_24h")
+site.data <- data.frame(
+  condition = lat.order.levels,
+  condition_num = 1:length(lat.order.levels)
+)
+data <- dplyr::left_join(data, site.data, by= "condition")
+```
+
+```{r}
+data <- data %>%
+  group_by(condition_num, clusters_name) %>% 
+  summarise_each(funs(mean))
+```
+
+## Plotting
+
+```{r}
+genes <- c("Mmp3", "Prg4", "Pdpn" , "Spp1", "Mif", "Cxcl12", "Ackr3", "Ccl6", "Sult1e1", "Thbs1")
+```
+
+```{r}
+genes <- "Rsad2"
+```
+
+```{r warning=FALSE, fig.height= 3 , fig.width=4.5}
+for (gene in genes){
+  plot <- ggplot(data, aes(x = condition_num, y = .data[[gene]], group = clusters_name, color = clusters_name)) + 
+  geom_smooth(method = "loess")+
+  theme_bw() +
+  theme(panel.grid.major = element_blank(), 
+        panel.grid.minor = element_blank(),
+        strip.background  = element_blank(),
+        panel.border = element_rect(colour = "black", fill = NA),
+        axis.line = element_line(colour = "black"), 
+        axis.text = element_text(size = 10),
+        plot.title = element_text(hjust = 0.5),
+        axis.title.x = element_blank(),
+        plot.subtitle = element_text(hjust = 0.5))+
+  ggtitle(label = paste0(gene)) + 
+  labs(y = "expression")+
+  scale_colour_manual(values= palette_ASC)+ 
+  scale_x_continuous(  breaks = c(1,2,3),labels=lat.order.levels)
+  print(plot)
+  }
+```
+
+## Plot genes
+
+```{r}
+ASC$clusters_name  <- Idents(ASC)  # store identities into metadata
+ASC$cluster_condition <- paste0(ASC$clusters_name , "_", ASC$condition)
+```
+
+```{r}
+
+desired_order <- c("Lgr5+_Inj_24h", "Lgr5+_Inj_14h", "Lgr5+_NI", "Fgf10+_Inj_24h", "Fgf10+_Inj_14h", "Fgf10+_NI","Vit+_Inj_24h", "Vit+_Inj_14h", "Vit+_NI","ASC_Mki67+_Inj_24h", "ASC_Mki67+_Inj_14h", "ASC_Mki67+_NI","Limch1+_Inj_24h", "Limch1+_Inj_14h", "Limch1+_NI")
+ASC$cluster_condition <- factor(ASC$cluster_condition, levels = desired_order)
+```
+
+```{r}
+# Genes to include in the plot
+genes_to_plot <- c("Itga1", "Itga2", "Itga2b", "Itga5", "Itgav", "Itga6", "Itga7", "Itga8", "Itga9", "Itga10", "Itga11")
+
+# DotPlot split by metadata column
+DotPlot(ASC, features = genes_to_plot, group.by = "cluster_condition") +
+  scale_color_gradient2(low = "forestgreen", mid = "white", high = "mediumvioletred", midpoint = 0) +
+  RotatedAxis()+
+  theme(
+    panel.background = element_rect(fill = "white", color = "black", linewidth = 0.5),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),  axis.title.x = element_blank(),  # supprime le titre de l'axe X
+  axis.title.y = element_blank(),  # supprime le titre de l'axe Y
+    axis.text.x = element_text(size = 12, angle = 45, hjust = 1),  # taille du texte de l'axe X
+    axis.text.y = element_text(size = 12),                         # taille du texte de l'axe Y
+    legend.text = element_text(size = 12),                         # texte de la légende
+    legend.title = element_text(size = 13)                         # titre de la légende
+  )
+```
+
+```{r}
+# Genes to include in the plot
+genes_to_plot <- c("Itgb1", "Itgb1bp1", "Itgb2", "Itgb3", "Itgb3bp", "Itgb4","Itgb5", "Itgb6", "Itgb7", "Itgb8", "Itgbl1")
+
+# DotPlot split by metadata column
+DotPlot(ASC, features = genes_to_plot, group.by = "cluster_condition") +
+  scale_color_gradient2(low = "forestgreen", mid = "white", high = "mediumvioletred", midpoint = 0) +
+  RotatedAxis()+
+  theme(
+    panel.background = element_rect(fill = "white", color = "black", linewidth = 0.5),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),  axis.title.x = element_blank(),  # supprime le titre de l'axe X
+  axis.title.y = element_blank(),  # supprime le titre de l'axe Y
+    axis.text.x = element_text(size = 12, angle = 45, hjust = 1),  # taille du texte de l'axe X
+    axis.text.y = element_text(size = 12),                         # taille du texte de l'axe Y
+    legend.text = element_text(size = 12),                         # texte de la légende
+    legend.title = element_text(size = 13)                         # titre de la légende
+  )
+```
+
+## Volcano plot
+
+```{r}
+DefaultAssay(ASC) <- "SCT"
+Idents(ASC) <- "condition"
+markers <- FindMarkers(ASC, slot = "data" , ident.1 = "Inj_14h", ident.2 = "NI" )
+```
+
+```{r}
+#Rearrange the columns to be more intuitive
+markers <- markers[ , c( 2:4, 1, 5)]
+# Order the rows by log2FC
+markers <- markers %>%
+  dplyr::arrange(desc(avg_log2FC))
+#write csv2 because the separator is a ";"
+write.csv2(markers, 
+           file = "Q:/Margaux_Labrosse/THESE/240524_scRNA_TAsc_MU_FSC/reseq/01_DEG/ASC_14h_NI.csv", 
+           quote = FALSE, 
+           row.names = FALSE)
+```
+
+```{r}
+options(warn = 1)
+library(EnhancedVolcano)
+```
+
+```{r}
+len <- dim(markers)[[1]]
+len
+top_gene <- rownames(markers[-(11:(len-10)),])
+```
+
+```{r, fig.height= 6, fig.width=8}
+EnhancedVolcano(markers,
+                lab = rownames(markers),  selectLab = top_gene,
+                x = 'avg_log2FC',
+                y = 'p_val_adj',
+                FCcutoff = 0.58,drawConnectors = TRUE,  pointSize = 3.5,arrowheads = FALSE,  boxedLabels = T, max.overlaps = 100)
+```
+
+# Markers of sub-pop
+
+## In injury
+
+```{r}
+DefaultAssay(ASC) <- "SCT"
+ASC <- subset(ASC, condition %in% c("Inj_14h","Inj_24h"))
+Idents(ASC) <- "clusters_name"
+```
+
+```{r}
+all_markers <- FindAllMarkers(ASC, slot= "data", min.pct = 0.1, 
+                                        logfc.threshold = 0.58)
+
+#Rearrange the columns to be more intuitive
+all_markers <- all_markers[ , c(6, 7, 2:4, 1, 5)]
+# Order the rows by log2FC
+all_markers <- all_markers %>%
+  dplyr::arrange(cluster, desc(avg_log2FC))
+#write csv2 because the separator is a ";"
+write.csv2(all_markers, 
+           file = "R:/Margaux_Labrosse/THESE/240524_scRNA_TAsc_MU_FSC/reseq/01_DEG/ASC_allmarkers_subpop_Inj.csv", 
+           quote = FALSE, 
+           row.names = FALSE)
+
+```
+
+## NI vs Inj_14h per sub-pop
+
+```{r}
+DefaultAssay(ASC) <- "SCT"
+ASC <- subset(ASC, condition %in% c("Inj_14h","NI"))
+  subpop <- subset(ASC, clusters_name == "Limch1+")
+```
+
+```{r}
+Idents(subpop) <- "condition"
+
+markers <- FindMarkers(subpop, slot = "data" , ident.1 = "Inj_14h", ident.2 = "NI" )
+
+#Rearrange the columns to be more intuitive
+markers <- markers[ , c( 2:4, 1, 5)]
+# Order the rows by log2FC
+markers <- markers %>%
+  dplyr::arrange(desc(avg_log2FC))
+
+```
+
+```{r}
+options(warn = 1)
+library(EnhancedVolcano)
+```
+
+```{r}
+len <- dim(markers)[[1]]
+len
+top_gene <- rownames(markers[-(11:(len-10)),])
+```
+
+```{r, fig.height= 6, fig.width=8}
+EnhancedVolcano(markers,
+                lab = rownames(markers),  selectLab = top_gene,
+                x = 'avg_log2FC',
+                y = 'p_val_adj',
+  pCutoff = 0.05,
+                FCcutoff = 0.58,drawConnectors = TRUE,  pointSize = 3.5,arrowheads = FALSE,  boxedLabels = T, max.overlaps = 100)
+```
+
+```{r, fig.height= 8, fig.width=8}
+EnhancedVolcano(markers,
+    lab = rownames(markers),
+    selectLab = top_gene,
+    x = 'avg_log2FC',
+    y = 'p_val_adj',
+    pCutoff = 0.05,
+    FCcutoff = 0.58,
+    drawConnectors = TRUE,
+    pointSize = 3,
+    arrowheads = FALSE,
+    boxedLabels = TRUE,
+    max.overlaps = 100,labFace = 'bold',    widthConnectors = 0.8,labSize = 6.0,
+    col = c('black', 'black', 'black', 'plum3'),
+    colAlpha = 1,
+    xlim = c(-3.5, 3.5)) +  # Centrage sur -3 à 3
+  theme(
+    panel.background = element_rect(fill = "white", color = "black"),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank()
+  )
+```
+
+# Genes clustering to find global response
+
+## Prepare the objects
+
+optional if want to study specific sub-population:
+
+```{r}
+cells <- subset(ASC, clusters_name == "Limch1+")
+```
+
+If want only the 3000 most variable genes :
+
+```{r}
+variable_genes <- VariableFeatures(ASC)
+```
+
+```{r}
+ASC_bis <- subset(ASC, features = variable_genes)
+```
+
+```{r}
+NI <- subset(ASC, condition == "NI")
+Inj_14h <- subset(ASC, condition == "Inj_14h")
+Inj_24h <- subset(ASC, condition == "Inj_24h")
+```
+
+If want only the 3000 most variable genes :
+
+```{r}
+exprs_NI <- data.frame(t(NI@assays$SCT@data[variable_genes, ])) %>% colMeans()
+exprs_14h <- data.frame(t(Inj_14h@assays$SCT@data[variable_genes, ])) %>% colMeans()
+exprs_24h <- data.frame(t(Inj_24h@assays$SCT@scale.data[variable_genes, ])) %>% colMeans()
+```
+
+else :
+
+```{r}
+exprs_NI <- data.frame(t(NI@assays$SCT@data)) %>% colMeans()
+exprs_14h <- data.frame(t(Inj_14h@assays$SCT@data)) %>% colMeans()
+exprs_24h <- data.frame(t(Inj_24h@assays$SCT@scale.data)) %>% colMeans()
+```
+
+```{r}
+exprs <- data.frame(t(rbind(exprs_NI, exprs_14h, exprs_24h )))
+```
+
+## Tree and clustering
+
+```{r}
+exprs <- seeds_df_cl[seeds_df_cl$cluster == '1',]
+```
+
+Calculate euclidian distance for clustering :
+
+```{r, fig.width= 12, fig.height= 12}
+eucl_dist <- dist(exprs,method = 'euclidean')
+hie_clust <- hclust(eucl_dist,method = 'complete')
+plot(hie_clust)
+```
+
+Plot the dendrogram to choose the number of clusters :
+
+```{r, fig.width= 12, fig.height= 12}
+avg_dend_obj <- as.dendrogram(hie_clust)
+avg_col_dend <- color_branches(avg_dend_obj, k = 8) #arbitrary choice
+plot(avg_col_dend)
+```
+
+Cluster the clustree :
+
+```{r}
+cut_avg <- cutree(hie_clust, k = 8)
+seeds_df_cl <- mutate(exprs, cluster = cut_avg)
+dplyr::count(seeds_df_cl,cluster)
+
+seeds_df_cl <- arrange(seeds_df_cl, cluster)
+```
+
+### Save
+
+```{r}
+write.csv2(seeds_df_cl, 
+           file = "Q:/Margaux_Labrosse/THESE/240524_scRNA_TAsc_MU_FSC/scAT-Fasc-Musc/01 - Codes_reseq/01_DEG/ASC_euclid_genes_clust6.csv", 
+           quote = FALSE, 
+           row.names = TRUE)
+```
+
+## Data visualization
+
+```{r}
+seeds_df_cl <- read.csv2("Q:/Margaux_Labrosse/THESE/240524_scRNA_TAsc_MU_FSC/scAT-Fasc-Musc/01 - Codes_reseq/01_DEG/ASC_euclid_genes_clust6.csv", row.names = 1)
+```
+
+```{r}
+ASC_bis <- cells
+```
+
+```{r}
+data <- data.frame(t(ASC_bis@assays$SCT@data),stringsAsFactors = TRUE)
+data$condition <- as.factor(ASC_bis$condition)
+data$clusters_name <- as.factor(ASC_bis$clusters_name)
+```
+
+Function to process each cluster :
+
+```{r}
+process_cluster <- function(cluster_num, data, seeds_df_cl, ASC_bis , site_data) {
+  cluster_genes <- rownames(subset(seeds_df_cl, cluster == cluster_num))
+  cluster_data <- subset(data, select = cluster_genes)
+  cluster_data$mean <- rowMeans(cluster_data)
+  cluster_data$condition <- ASC_bis$condition
+  cluster_data$clusters_name <- ASC_bis$clusters_name
+  cluster_data <- dplyr::left_join(cluster_data, site_data, by = "condition")
+  cluster_data <- subset(cluster_data, select = c(mean, condition, clusters_name, condition_num))
+  
+  cluster_summary <- cluster_data %>%
+    group_by(condition_num, clusters_name) %>%
+    summarise(mean = mean(mean, na.rm = TRUE), .groups = 'drop') %>%
+    aggregate(mean ~ condition_num + clusters_name, FUN = mean, na.rm = TRUE)
+  
+  return(cluster_summary)
+}
+```
+
+Function to plot clusters :
+
+```{r}
+plot_cluster <- function(cluster_data, cluster_num) {
+  ggplot(cluster_data, aes(x = condition_num, y = mean, group = clusters_name, colour = clusters_name)) +
+    geom_smooth(method = "loess") +
+    geom_smooth(aes(group = 1), level = 0.95, colour = "black", linewidth = 3) +
+    theme(panel.grid.major = element_blank(),
+          panel.grid.minor = element_blank(),
+          panel.background = element_blank(),
+          axis.line = element_line(colour = "black"),
+          axis.text = element_text(size = 10),
+          plot.title = element_text(hjust = 0.5),
+          plot.subtitle = element_text(hjust = 0.5)) +
+    ggtitle(label = paste("Cluster", cluster_num),
+            subtitle = paste("Cluster", cluster_num, "response"))
+}
+```
+
+Define site data :
+
+```{r}
+lat_order_levels <- c("NI", "Inj_14h", "Inj_24h")
+site_data <- data.frame(
+  condition = lat_order_levels,
+  condition_num = 1:length(lat_order_levels)
+)
+```
+
+```{r}
+unique_clusters <- unique(seeds_df_cl$cluster)
+```
+
+```{r warning=FALSE}
+for (cluster_num in unique_clusters) {
+  cluster_summary <- process_cluster(cluster_num, data, seeds_df_cl, ASC_bis, site_data)
+  plot(plot_cluster(cluster_summary, cluster_num))
+}
+```
+
+```{r}
+data <- data.frame(t(ASC_bis@assays$SCT@data),stringsAsFactors = TRUE)
+data$condition <- as.factor(ASC_bis$condition)
+```
+
+```{r}
+lat.order.levels <- c("NI", "Inj_14h", "Inj_24h")
+site.data <- data.frame(
+  condition = lat.order.levels,
+  condition_num = 1:length(lat.order.levels)
+)
+data <- dplyr::left_join(data, site.data, by= "condition")
+```
+
+```{r}
+gene_clust <- data.frame(cluster = seeds_df_cl$cluster, gene = rownames(seeds_df_cl))
+```
+
+```{r}
+df_long <- data %>%
+  pivot_longer(cols =  -c(condition, condition_num), names_to = "gene", values_to = "expression")
+```
+
+```{r}
+df_long <- dplyr::left_join(df_long, gene_clust, by = "gene")
+```
+
+```{r}
+cluster7 <- subset(df_long, cluster == "1")
+```
+
+```{r}
+cluster7 <- cluster7 %>%
+  group_by( condition,  condition_num, gene) %>%
+  summarise(mean_expression = mean(expression), .groups = "drop")
+```
+
+```{r}
+df_summary <- subset(df_long, cluster == "1") %>% 
+  group_by(condition,condition_num) %>%
+  summarise(
+    mean_expression = mean(expression),
+    sd_expression = sd(expression),
+    .groups = "drop"
+  )
+```
+
+```{r warning=FALSE, fig.height= 4, fig.width=4}
+ggplot(cluster7, aes(x = condition_num, y = mean_expression, group = gene))+
+  geom_smooth(method = "loess", se = FALSE, size = 0.5, span = 0.8,color = "black") +  # Lissage LOESS pour chaque gène 
+  geom_smooth(data = df_summary, aes(x = condition_num, y = mean_expression), span = 0.8,  color = "pink", size = 4) +  # Cette ligne sert d'outline pour la moyenne
+  geom_smooth(data = df_summary, aes(x = condition_num, y = mean_expression), span = 0.8, color = "pink4", size = 1.5) +  # Ligne pour la moyenne
+    geom_smooth(data = df_summary, aes(x = condition_num, y = mean_expression - sd_expression), span = 0.8,color = "pink", size = 1) +  
+geom_smooth(data = df_summary, aes(x = condition_num, y = mean_expression + sd_expression), span = 0.8,color = "pink", size = 1) +  
+  theme_bw() +
+  theme(panel.grid.major = element_blank(), 
+        panel.grid.minor = element_blank(),
+        strip.background  = element_blank(),
+        panel.border = element_rect(colour = "black", fill = NA),
+        axis.line = element_line(colour = "black"), 
+        axis.text = element_text(size = 10),
+        plot.title = element_text(hjust = 0.5),
+        axis.title.x = element_blank(),
+        plot.subtitle = element_text(hjust = 0.5))+
+    ggtitle(label = paste("Cluster", cluster_num),
+            subtitle = paste("Cluster", cluster_num, "response"))+ 
+  scale_x_continuous(  breaks = c(1,2,3),labels=lat.order.levels)+
+  NoLegend()
+```
+
+use stat_smooth to be able to use alpha and increase the transparency of gene lines
+
+```{r warning=FALSE, fig.height= 4, fig.width=4}
+ggplot(cluster7, aes(x = condition_num, y = mean_expression, group = gene))+
+  stat_smooth (geom="line", alpha=0.3, color = "black",size=1, span=0.8)  +  # Lissage LOESS pour chaque gène 
+  geom_smooth(data = df_summary, aes(x = condition_num, y = mean_expression), span = 0.8,  color = "white", size = 4) +  # Cette ligne sert d'outline pour la moyenne
+  geom_smooth(data = df_summary, aes(x = condition_num, y = mean_expression), span = 0.8, color = "purple", size = 1.5) +  # Ligne pour la moyenne
+    geom_smooth(data = df_summary, aes(x = condition_num, y = mean_expression - sd_expression), span = 0.8,color = "purple", size = 1) +  
+geom_smooth(data = df_summary, aes(x = condition_num, y = mean_expression + sd_expression), span = 0.8,color = "purple", size = 1) +  
+  theme_bw() +
+  theme(panel.grid.major = element_blank(), 
+        panel.grid.minor = element_blank(),
+        strip.background  = element_blank(),
+        panel.border = element_rect(colour = "black", fill = NA),
+        axis.line = element_line(colour = "black"), 
+        axis.text = element_text(size = 10),
+        plot.title = element_text(hjust = 0.5),
+        axis.title.x = element_blank(),
+        plot.subtitle = element_text(hjust = 0.5))+
+    ggtitle(label = paste("Cluster", cluster7$condition_num),)+ 
+  scale_x_continuous(  breaks = c(1,2,3),labels=lat.order.levels)+
+  NoLegend()
+```

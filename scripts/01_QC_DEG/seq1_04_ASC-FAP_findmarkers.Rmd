@@ -1,0 +1,111 @@
+---
+title: "find markers"
+output: html_document
+date: "2025-11-28"
+---
+
+# Find Markers
+
+### ASC , FAP \| NI, Inj
+
+## Load library
+
+```{r}
+library(dplyr)
+library(Seurat)
+library(patchwork)
+library(ggplot2)
+library(ggrepel)
+library(clustree)
+library(gplots)
+library(RColorBrewer)
+
+#BiocManager::install("glmGamPoi")
+library(glmGamPoi)
+library(GenomeInfoDbData)
+
+options(future.globals.maxSize = 40000 * 1024^2) #change the max size of global objects passed to an item
+
+```
+
+## Load data
+
+```{r}
+ASC_FAP_integrated <- readRDS("R:/Margaux_Labrosse/THESE/GitHub/ASC_FAP/240122_ASC_FAP_nodoublets_inte_CCA_Cd.rds")
+```
+
+```{r}
+ASC_FAP_integrated <- PrepSCTFindMarkers(ASC_FAP_integrated)
+```
+
+```{r}
+DefaultAssay(ASC_FAP_integrated) <- "SCT"
+
+Idents(ASC_FAP_integrated) <- "orig.ident"
+
+
+all_markers <- FindAllMarkers(data, slot= "data", min.pct = 0.1, 
+                                        logfc.threshold = 0.58)
+
+#Rearrange the columns to be more intuitive
+all_markers <- all_markers[ , c(6, 7, 2:4, 1, 5)]
+# Order the rows by log2FC
+all_markers <- all_markers %>%
+  dplyr::arrange(cluster, desc(avg_log2FC))
+#write csv2 because the separator is a ";"
+write.csv2(all_markers, 
+           file = "Q:/.../Markers.csv", 
+           quote = FALSE, 
+           row.names = FALSE)
+```
+
+## ASC reaction to injury
+
+```{r}
+ASC <- subset(ASC_FAP_integrated, celltype == "ASC")
+
+Idents(ASC) <- "condition"
+all_markers <- FindAllMarkers(ASC, slot= "data", min.pct = 0.1, logfc.threshold = 0.58  ,recorrect_umi = F)
+
+#Rearrange the columns to be more intuitive
+all_markers <- all_markers[ , c(6, 7, 2:4, 1, 5)]
+# Order the rows by log2FC
+all_markers <- all_markers %>%
+  dplyr::arrange(cluster, desc(avg_log2FC))
+#write csv2 because the separator is a ";"
+write.csv2(all_markers, 
+             file = "R:/.../Allmarkers_ASC_InjvsNI.csv", 
+           quote = FALSE, 
+           row.names = FALSE)
+```
+
+### Volcano plot
+
+```{r}
+options(warn = 1)
+library(EnhancedVolcano)
+```
+
+```{r}
+Markers_sub <- subset(all_markers, cluster == "Inj")
+
+len <- length(Markers_sub$gene)
+len
+top_gene <- Markers_sub$gene[-(11:(len-10))]
+```
+
+```{r}
+EnhancedVolcano(Markers_sub,
+                lab = Markers_sub[["gene"]],  selectLab = top_gene,
+                x = 'avg_log2FC',
+                y = 'p_val_adj',
+                FCcutoff = 0.58,drawConnectors = TRUE,  pointSize = 3.5,arrowheads = FALSE,  boxedLabels = F, max.overlaps = 100)
+```
+
+```{r}
+EnhancedVolcano(Markers_sub,
+                lab = Markers_sub[["gene"]], selectLab = "Mmp3",
+                x = 'avg_log2FC',
+                y = 'p_val_adj',
+                FCcutoff = 0.58,drawConnectors = TRUE,  pointSize = 3.5,arrowheads = FALSE,  boxedLabels = TRUE, max.overlaps = 10)
+```

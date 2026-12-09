@@ -1,0 +1,160 @@
+---
+title: "241212_Musc_FAP_data_QC"
+author: "Margaux Labrosse"
+date: "2024-12-18"
+output:
+  md_document:
+    variant: gfm
+---
+
+# Musc FAP data Quality Check & Filtering
+
+### Inj_14h
+
+by Margaux Labrosse
+
+## Library
+
+```{r}
+library(dplyr)
+library(Seurat)
+library(patchwork)
+library(ggplot2)
+library(ggrepel)
+library(clustree)
+library(scDblFinder)
+library(BiocSingular)
+library(ggthemes)
+library(SCpubr)
+
+
+options(future.globals.maxSize = 40000 * 1024^2) #change the max size of global objects passed to an item
+```
+
+## Data loading
+
+```{r}
+Musc_14h_QC <- readRDS("Q:/Margaux_Labrosse/THESE/240524_scRNA_TAsc_MU_FSC/scAT-Fasc-Musc/02 - rds_reseq/Musc/241217_Musc_QC_nF500_nC1300_mR0.1_nodoublet_SCT_labeled.rds")
+```
+
+```{r}
+FAP <- subset(Musc_14h_QC, celltype_pred == "FAP")
+```
+
+# Quality check
+
+```{r}
+metadata <- FAP@meta.data
+```
+
+## All metrics : Features , Counts, Mitochondrial genes ratio
+
+```{r, fig.height= 3 , fig.width= 8}
+Idents(FAP) <- "orig.ident"
+VlnPlot(FAP, features = c("nFeature_RNA", "nCount_RNA", "mitoRatio"), ncol = 3, pt.size = 0)& 
+  geom_boxplot(width=0.15, alpha = 0.5) & 
+  theme(axis.text.x = element_text(angle = 45, hjust = 1,size = 10),legend.position = 'none', plot.title = element_text(size = 12), axis.title.x = element_blank()) 
+```
+
+## Cell counts
+
+```{r, fig.height= 3 , fig.width= 3}
+metadata %>% ggplot(aes(x=orig.ident, fill=orig.ident)) + geom_bar() + theme_classic() + theme(axis.text.x = element_text(angle = 45, vjust = 1, hjust=1)) + theme(plot.title = element_text(hjust=0.5, face="bold")) + ggtitle("NCells")
+```
+
+## UMI counts per cell
+
+```{r}
+metadata %>% 
+  ggplot(aes(color=orig.ident, x=nCount_RNA, fill= orig.ident)) + 
+  geom_density(alpha = 0.2) + 
+  scale_x_log10() + 
+  theme_classic() +
+  ylab("Cell density") +
+  geom_vline(xintercept = c(2500))
+```
+
+## Features per cell
+
+```{r}
+metadata %>% 
+  ggplot(aes(color=orig.ident, x=nFeature_RNA, fill= orig.ident)) + 
+  geom_density(alpha = 0.2) + 
+  theme_classic() +
+  scale_x_log10() + 
+  geom_vline(xintercept = c(1200))
+```
+
+## Mitochondrial gene ratio per cell
+
+```{r}
+metadata %>% 
+  ggplot(aes(color=orig.ident, x=mitoRatio, fill=orig.ident)) + 
+  geom_density(alpha = 0.2) + 
+  scale_x_log10() + 
+  theme_classic() +
+  geom_vline(xintercept = c(0.07))
+```
+
+```{r}
+print(sprintf("Il y a %d cellules qui ont plus de 7%% de gènes mito", ncol(subset(ASC, mitoRatio > 0.07))))
+```
+
+## All metrics Correlation : Features , Counts, Mitochondrial genes ratio
+
+```{r, fig.height=4, fig.width=5, message=FALSE, warning=FALSE}
+metadata %>% 
+  ggplot(aes(x=nCount_RNA, y=nFeature_RNA, color=mitoRatio)) + 
+  geom_point() + 
+  scale_colour_gradient(low = "gray90", high = "black") +
+  stat_smooth(method=lm) +
+  scale_x_log10() + 
+  scale_y_log10() + 
+  theme_classic() +
+  geom_vline(xintercept = 2500) +
+  geom_hline(yintercept = 1200)
+```
+
+## Add metadata to identify low quality cells
+
+```{r}
+FAP$quality <- ifelse(FAP$nFeature_RNA <= 1200 & FAP$mitoRatio > 0.07, "low_quality", "high_quality")
+```
+
+```{r, fig.width=4 , fig.height= 4}
+plots <- DimPlot(FAP, reduction = "umap",split.by = "orig.ident", group.by = "quality" ,label = TRUE, pt.size =1, order = T)
+plots & theme(legend.position = "top") & guides(color = guide_legend(nrow = 1, byrow = TRUE, 
+                                                                     override.aes = list(size = 3)))
+```
+
+```{r}
+print(sprintf("Il y a %d cellules qui ont un profil low quality", ncol(subset(FAP, quality == "low_quality"))))
+```
+
+### Quality parameters visualisation
+
+```{r, fig.height= 8 , fig.width= 8}
+FeaturePlot(FAP, slot="data", c("mitoRatio", "nFeature_RNA", "nCount_RNA"), pt.size = 1, cols = c("lightblue", "red"), label = F, order = T)
+
+```
+
+# Filtering
+
+## Calculated by Q1 - IQR
+
+```{r}
+stats <- summary(FAP$nFeature_RNA)
+iqr <- stats[5] - stats[2]  # Q3 - Q1
+lower_bound <- stats[2] - iqr 
+print(sprintf("le nombre de gènes minimum : %f", lower_bound))
+```
+
+```{r}
+FAP <- subset(FAP, mitoRatio < 0.07 & nFeature_RNA > 1200 )
+```
+
+## Save RDS : QC nF \> 1200 mitoRatio \< 0.07
+
+```{r}
+# saveRDS(FAP, "Q:/Margaux_Labrosse/THESE/240524_scRNA_TAsc_MU_FSC/scAT-Fasc-Musc/02 - rds_reseq/Musc/241218_Musc_FAP_QC_mR0.07_nF1200.rds")
+```

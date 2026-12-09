@@ -1,0 +1,252 @@
+---
+title: "GO term enrichment visualisation"
+author: "Margaux Labrosse"
+output:
+  md_document:
+    variant: gfm
+---
+
+# GO term enrichment visualisation
+
+### Packages loading
+
+```{r}
+library(dplyr)
+library(Seurat)
+library(patchwork)
+library(ggplot2)
+library(ggrepel)
+library(clustree)
+library(stringr)
+library(cowplot)
+library(stringr)
+
+#BiocManageQ::install("glmGamPoi")
+library(glmGamPoi)
+library(GenomeInfoDbData)
+
+options(future.globals.maxSize = 40000 * 1024^2) #change the max size of global objects passed to an item
+
+```
+
+### Create personal theme
+
+```{r}
+# Creating function for personal theme to apply to all plots
+personal_theme <- function(){ 
+  theme_bw() +
+  theme(axis.title = element_text(size = rel(1.25)),
+        axis.text = element_text(size = rel(1.15)),
+        plot.title = element_text(size = rel(1.5),
+                                  hjust = 0.5),
+        panel.grid = element_blank(),
+        legend.position = "none")
+}
+```
+
+## Load data
+
+```{r}
+enriched_go_results <- read.csv2("Q:/Margaux_Labrosse/THESE/GitHub/ASC_FAP/241010_test_GO_Limch1_Vit_genes/241010_GO_terms_Up_Mig.csv")
+
+```
+
+#### If GO Limch1+ vs others ASC at D1
+
+```{r}
+enriched_go_results <- read.csv2("R:/Margaux_Labrosse/THESE/GitHub/ASC_FAP/241010_test_GO_Limch1_Vit_genes/241018_GO_terms_Up_Limch1_D1.csv")
+```
+
+```{r}
+enriched_go_results <- read.csv2("R:/Margaux_Labrosse/THESE/GitHub/ASC_FAP/241010_test_GO_Limch1_Vit_genes/250520_GO_term_up_Limch1_D1_forEnrichfol.csv")
+```
+
+### Add Upper case
+
+```{r}
+enriched_go_results$Description <- str_to_sentence(enriched_go_results$Description)
+```
+
+### Rename certain descriptions
+
+```{r}
+enriched_go_results$Description[10] <- "Regulation of IGF transport and uptake by IGFBPs"
+enriched_go_results$Description[17] <- "Porphyrin metabolism"
+```
+
+```{r}
+enriched_go_results$Description[7] <- "Regulation of PI3K/PKB signal transduction"
+
+```
+
+### Calculate enrichment factor
+
+```{r}
+enriched_go_results$a <- as.numeric(sub("/.*", "", enriched_go_results$InTerm_InList))  # extrait 25
+enriched_go_results$b <- as.numeric(sub(".*/", "", enriched_go_results$InTerm_InList))  # extrait 641
+
+N <- 164      # taille de ta liste de gènes
+M <- 19000    # taille du background (selon ta base)
+
+enriched_go_results$enrichment_factor <- (enriched_go_results$a / N) / (enriched_go_results$b / M)
+```
+
+### Extract the Counts
+
+```{r}
+# Assure-toi que la colonne est bien de type caractère
+enriched_go_results$InTerm_InList <- as.character(enriched_go_results$InTerm_InList)
+
+# Extraire la partie avant le "/"
+enriched_go_results$Count <- as.numeric(sub("/.*", "", enriched_go_results$InTerm_InList))
+```
+
+### Order the terms
+
+```{r}
+ order_levels <- enriched_go_results %>%
+    arrange(desc(enrichment_factor)) %>%
+    pull(Description)
+
+  enriched_go_results$Description <- factor(enriched_go_results$Description, 
+                                 levels = rev(order_levels))
+```
+
+## Plot barplot
+
+```{r}
+ ggplot(enriched_go_results) +
+    geom_col(aes(x = Description, 
+                 y = -LogP)) + 
+    coord_flip()
+```
+
+```{r}
+ggplot(enriched_go_results) +
+    geom_col(aes(x = Description, 
+                 y = -LogP), 
+             fill = "peachpuff", 
+             color = "black") + 
+    coord_flip()+
+    scale_x_discrete(name = "") +
+    scale_y_continuous(name = "-Log(P)", 
+                       limits = c(0, 8),
+                       expand = c(0, 0)) +
+    ggtitle("Up-regulated genes") +
+    personal_theme() +
+    theme(panel.border = element_blank(),
+            axis.line = element_line(color = 'black', 
+                                     size = 0.5),
+            axis.text.y = element_blank(),
+            axis.ticks.y = element_blank(),
+            axis.title.x = element_text(size = 8,
+                                        face = "italic"),
+            axis.text.x = element_text(size = 6),
+            plot.title = element_text(size = 9)) +
+    geom_text(aes(x = Description,
+                  y = -LogP,
+                  label = Description))
+  
+```
+
+```{r}
+up_plot <- ggplot(enriched_go_results) +
+    geom_col(aes(x = Description, 
+                 y = -LogP), 
+             fill = "peachpuff", 
+             color = "black", 
+           width=0.6, 
+           position = position_dodge(width=0.4)) + 
+    coord_flip()+
+    scale_x_discrete(name = "") +
+    scale_y_continuous(name = "-Log10(P)", 
+                       limits = c(0, 8),
+                       expand = c(0, 0)) +
+    ggtitle("Up-regulated genes") +
+    personal_theme() +
+    theme(panel.border = element_blank(),
+            axis.line = element_line(color = 'black', 
+                                     size = 0.5),
+            axis.text.y = element_blank(),
+            axis.ticks.y = element_blank(),
+            axis.title.x = element_text(size = 8,
+                                        face = "italic"),
+            axis.text.x = element_text(size = 6),
+            plot.title = element_text(size = 9)) +
+    geom_text(aes(x = Description,
+                  y = -LogP/2,
+                  label = str_to_sentence(Description)),
+              size = 6 *.36) +  # Increase the right margin for space
+    expand_limits(x = length(unique(enriched_go_results$Description)) + 2)
+```
+
+```{r}
+up_plot
+```
+
+## Plot lollipop plot
+
+```{r}
+ggplot(enriched_go_results, showCategory = 10,
+aes(-LogP, Description)) +
+geom_segment(aes(xend=0, yend = Description, color = p_value)) +
+geom_point(aes(color=p_value, size = Count)) +
+scale_color_gradientn(colours=c("#f7ca64", "#46bac2", "#7e62a3"),
+trans = "log10",
+guide=guide_colorbar(reverse=TRUE, order=1)) +
+scale_size_continuous(range=c(2, 5)) +
+xlab("Enrichment Factor") +
+ylab(NULL) +
+ggtitle("Super-ASCs")+ 
+  theme(
+  panel.grid.major = element_blank(),   # Remove major grid lines
+  panel.grid.minor = element_blank(),   # Remove minor grid lines
+  panel.background = element_blank(),    # Remove gray background
+  plot.background = element_blank(),       # Remove background of the entire plot
+  panel.border = element_rect(color = "black", fill = NA, size = 0.5,) ,
+  axis.text.y = element_text(size = 10)
+)+
+  scale_y_discrete(labels = c("Positive regulation of cell motility" = expression(bold("Positive regulation of cell motility")),
+                              "Wound healing" = expression(bold("Wound Healing")),
+                              "Regulation of extracellular matrix organization" = expression(bold("Regulation of extracellular matrix organization")),
+                              "Positive regulation of cell adhesion" = expression(bold("Positive regulation of cell adhesion")),
+                              "Animal organ regeneration" = expression(bold("Animal organ regeneration")),
+                              "Substrate adhesion-dependent cell spreading" = expression(bold("Substrate adhesion-dependent cell spreading")),
+                              "Bone growth" = expression(bold("Bone growth")),
+                              "Blood vessel remodeling" = expression(bold("Blood vessel remodeling")))) 
+```
+
+For Limch1+
+
+```{r}
+ggplot(enriched_go_results, showCategory = 10,
+aes(enrichment_factor, Description)) +
+geom_segment(aes(xend=0, yend = Description, color = -Log.q.value.)) +
+geom_point(aes(color= -Log.q.value., size = Count)) +
+  scale_color_gradientn(
+  name = expression(-log[10]~"(q-value)"),  # Titre de la légende
+  colours = c(  "#7e62a3","#46bac2","#f7ca64"),
+  guide = guide_colorbar( order = 1)
+) +
+scale_size_continuous(range=c(2, 5)) +
+xlab("Enrichment Factor") +
+ylab(NULL) +
+ggtitle("Progenitor ASCs")+ 
+  theme(
+  panel.grid.major = element_blank(),   # Remove major grid lines
+  panel.grid.minor = element_blank(),   # Remove minor grid lines
+  panel.background = element_blank(),    # Remove gray background
+  plot.background = element_blank(),       # Remove background of the entire plot
+  panel.border = element_rect(color = "black", fill = NA, size = 0.5,) ,
+  axis.text.y = element_text(size = 10)
+)+
+  scale_y_discrete(labels = c("Positive regulation of cell motility" = expression(bold("Positive regulation of cell motility")),
+                              "Wound healing" = expression(bold("Wound Healing")),
+                              "Tissue morphogenesis" = expression(bold("Tissue morphogenesis")),
+                              "Regulation of cell shape" = expression(bold("Regulation of cell shape")),
+                              "Regulation of PI3K/PKB signal transduction" = expression(bold("Regulation of PI3K/PKB signal transduction")),
+                              "Elastic fibre formation" = expression(bold("Elastic fibre formation")),
+                              "Regulation of cell activation" = expression(bold("Regulation of cell activation")),
+                              "Positive regulation of angiogenesis" = expression(bold("Positive regulation of angiogenesis")),
+                              "Positive regulation of cell projection organization" = expression(bold("Positive regulation of cell projection organization")))) 
+```

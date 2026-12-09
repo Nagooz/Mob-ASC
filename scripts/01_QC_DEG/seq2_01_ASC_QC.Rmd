@@ -1,0 +1,333 @@
+---
+title: "241210_scAT_ASC_QC_filtering"
+author: "Margaux Labrosse"
+date: "2024-12-10"
+output:
+  md_document:
+    variant: gfm
+---
+
+# scAT ASC data Quality Check & Filtering
+
+### After resequencing \| NI, Inj_14h, Inj_24h
+
+by Margaux Labrosse
+
+## Library
+
+```{r}
+library(dplyr)
+library(Seurat)
+library(patchwork)
+library(ggplot2)
+library(ggrepel)
+library(clustree)
+library(scDblFinder)
+library(BiocSingular)
+
+options(future.globals.maxSize = 40000 * 1024^2) #change the max size of global objects passed to an item
+
+```
+
+## Data loading
+
+```{r}
+All_scAT_norm <- readRDS( "Q:/Margaux_Labrosse/THESE/240524_scRNA_TAsc_MU_FSC/scAT-Fasc-Musc/02 - rds_reseq/241209_TAsc_QC_nF500_nC500_mR0.15_merged_nodoublet_SCT_labeled.rds")
+```
+
+```{r}
+ASC <- subset(All_scAT_norm, celltype_pred == "ASC")
+```
+
+# Quality check
+
+```{r}
+metadata <- ASC@meta.data
+```
+
+## All metrics : Features , Counts, Mitochondrial genes ratio
+
+```{r, fig.height= 3 , fig.width= 10}
+Idents(ASC) <- "orig.ident"
+VlnPlot(ASC, features = c("nFeature_RNA", "nCount_RNA", "mitoRatio"), ncol = 3, pt.size = 0)& 
+  geom_boxplot(width=0.15, alpha = 0.5) & 
+  theme(axis.text.x = element_text(angle = 45, hjust = 1,size = 10),legend.position = 'none', plot.title = element_text(size = 12), axis.title.x = element_blank()) 
+```
+
+## Cell counts
+
+```{r}
+metadata %>% ggplot(aes(x=orig.ident, fill=orig.ident)) + geom_bar() + theme_classic() + theme(axis.text.x = element_text(angle = 45, vjust = 1, hjust=1)) + theme(plot.title = element_text(hjust=0.5, face="bold")) + ggtitle("NCells")
+```
+
+## UMI counts per cell
+
+```{r}
+metadata %>% 
+  ggplot(aes(color=orig.ident, x=nCount_RNA, fill= orig.ident)) + 
+  geom_density(alpha = 0.2) + 
+  scale_x_log10() + 
+  theme_classic() +
+  ylab("Cell density") +
+  geom_vline(xintercept = c(4800))
+```
+
+## Features per cell
+
+```{r}
+metadata %>% 
+  ggplot(aes(color=orig.ident, x=nFeature_RNA, fill= orig.ident)) + 
+  geom_density(alpha = 0.2) + 
+  theme_classic() +
+  scale_x_log10() + 
+  geom_vline(xintercept = c(1500))
+```
+
+## Mitochondrial gene ratio per cell
+
+```{r}
+metadata %>% 
+  ggplot(aes(color=orig.ident, x=mitoRatio, fill=orig.ident)) + 
+  geom_density(alpha = 0.2) + 
+  scale_x_log10() + 
+  theme_classic() +
+  geom_vline(xintercept = c(0.07))
+```
+
+```{r}
+print(sprintf("Il y a %d cellules qui ont plus de 7%% de gènes mito", ncol(subset(ASC, mitoRatio > 0.07))))
+```
+
+## All metrics Correlation : Features , Counts, Mitochondrial genes ratio
+
+```{r, fig.height=4, fig.width=10, message=FALSE, warning=FALSE}
+metadata %>% 
+  ggplot(aes(x=nCount_RNA, y=nFeature_RNA, color=mitoRatio)) + 
+  geom_point() + 
+  scale_colour_gradient(low = "gray90", high = "black") +
+  stat_smooth(method=lm) +
+  scale_x_log10() + 
+  scale_y_log10() + 
+  theme_classic() +
+  geom_vline(xintercept = 4000) +
+  geom_hline(yintercept = 1600) +
+  facet_wrap(~orig.ident)
+```
+
+## Add metadata to identify low count & gene cells
+
+### Same threshold for all conditions
+
+```{r}
+ASC$quality <- ifelse(ASC$nCount_RNA <= 3100 & ASC$nFeature_RNA <= 1500 , "low_count_valid", "high_quality")
+
+```
+
+```{r, fig.width=8 , fig.height= 4}
+plots <- DimPlot(ASC, reduction = "umap",split.by = "orig.ident", group.by = "quality" ,label = TRUE, pt.size =1, order = T)
+plots & theme(legend.position = "top") & guides(color = guide_legend(nrow = 1, byrow = TRUE, 
+                                                                     override.aes = list(size = 3)))
+
+```
+
+### Different threshold per conditions
+
+```{r}
+ASC$quality_bis <- ifelse((ASC$nCount_RNA <= 3100 & ASC$nFeature_RNA <= 1500 & ASC$condition == "NI") | (ASC$nCount_RNA <= 4800 & ASC$nFeature_RNA <= 1900 & ASC$condition != "NI") , "low_count_valid", "high_quality")
+```
+
+```{r, fig.width=8 , fig.height= 4}
+plots <- DimPlot(ASC, reduction = "umap",split.by = "orig.ident", group.by = "quality_bis" ,label = TRUE, pt.size =1, order = T)
+plots & theme(legend.position = "top") & guides(color = guide_legend(nrow = 1, byrow = TRUE, 
+                                                                     override.aes = list(size = 3)))
+```
+
+```{r}
+print(sprintf("Il y a %d cellules qui ont un profil low Features & Counts", ncol(subset(ASC, quality == "low_count_valid"))))
+```
+
+```{r, fig.height= 5 , fig.width= 12}
+plots <- DimPlot(ASC, reduction = "umap",group.by = "quality", split.by = "orig.ident", label = TRUE, pt.size =1, order = T)
+plots & theme(legend.position = "top") & guides(color = guide_legend(nrow = 1, byrow = TRUE, 
+                                                                     override.aes = list(size = 3)))
+```
+
+### Quality parameters visualisation
+
+```{r, fig.height= 4 , fig.width= 12}
+FeaturePlot(ASC, slot="data", c("mitoRatio"), pt.size = 1, cols = c("lightblue", "red"), label = F, order = T, split.by = "condition")
+```
+
+```{r, fig.height= 4 , fig.width= 12}
+FeaturePlot(ASC, slot="data", c("nFeature_RNA"), pt.size = 1, cols = c("lightblue", "red"), label = F, order = T, split.by = "condition")
+```
+
+```{r, fig.height= 4 , fig.width= 12}
+FeaturePlot(ASC, slot="data", c("nCount_RNA"), pt.size = 1, cols = c("lightblue", "red"), label = F, order = T, split.by = "condition")
+```
+
+# Filtering
+
+## Basic filter
+
+```{r}
+ASC <- subset(ASC, mitoRatio < 0.07)
+```
+
+## Calculated by Q1 - IQR
+
+```{r}
+stats <- summary(ASC$nFeature_RNA)
+iqr <- stats[5] - stats[2]  # Q3 - Q1
+lower_bound <- stats[2] - iqr 
+print(sprintf("le nombre de gènes minimum : %d", lower_bound))
+```
+
+```{r}
+ASC <- subset(ASC, mitoRatio < 0.07 & nFeature_RNA > 1000 )
+```
+
+# Data processing
+
+## Normalization
+
+```{r}
+ASC <- SCTransform(ASC, vars.to.regress = "mitoRatio" , vst.flavor = "v2")
+DefaultAssay(ASC) <- "SCT"
+```
+
+## Dimensional reduction
+
+```{r}
+ASC <- RunPCA(ASC)
+```
+
+```{r}
+ASC <- RunUMAP(ASC, dims = 1:40,n.neighbors = 5L, min.dist = 0.3)
+```
+
+## Clustering
+
+```{r}
+ASC <- FindNeighbors(ASC, reduction = "pca", dims = 1:40)
+ASC<- FindClusters(ASC, resolution = 0.18)
+```
+
+## Visualization
+
+```{r, fig.width=8 , fig.height= 4}
+plots <- DimPlot(ASC, reduction = "umap",split.by = "orig.ident", label = TRUE, pt.size =1, order = T)
+plots & theme(legend.position = "top") & guides(color = guide_legend(nrow = 2, byrow = TRUE, 
+                                                                     override.aes = list(size = 3)))
+```
+
+```{r, fig.width=8 , fig.height= 4}
+plots <- DimPlot(ASC, reduction = "umap",split.by = "orig.ident", group.by = "quality" ,label = TRUE, pt.size =1, order = T)
+plots & theme(legend.position = "top") & guides(color = guide_legend(nrow = 2, byrow = TRUE, 
+                                                                     override.aes = list(size = 3)))
+```
+
+```{r, fig.width = 4, fig.height= 5}
+ggplot(ASC@meta.data, aes(x=condition, fill= seurat_clusters)) + geom_bar(position = "fill") +ylab("celltype ratio") + xlab("") + labs(fill='') + theme( panel.grid.major = element_blank(),
+                                                                                                   panel.grid.minor = element_blank(),
+                                                                                                   panel.background = element_blank(),
+                                                                                                   panel.border = element_rect( fill = NA, 
+                                                                                                                                size = 1))
+```
+
+```{r, fig.height= 4 , fig.width= 12}
+FeaturePlot(ASC, slot="data", c("Fabp4"), pt.size = 1, cols = c("lightblue", "red"), label = F, order = T, split.by = "orig.ident")
+```
+
+```{r, fig.height= 4 , fig.width= 12}
+FeaturePlot(ASC, slot="data", c("Limch1"), pt.size = 1, cols = c("lightblue", "red"), label = F, order = T, split.by = "orig.ident")
+```
+
+```{r, fig.height= 4 , fig.width= 12}
+FeaturePlot(ASC, slot="data", c("Vit"), pt.size = 1, cols = c("lightblue", "red"), label = F, order = T, split.by = "orig.ident")
+```
+
+## Find Markers
+
+```{r}
+DefaultAssay(ASC) <- "SCT"
+Idents(ASC) <- "quality"
+test <- subset(ASC, seurat_clusters == "0" & orig.ident == "scAT_24h") # seurat_clusters 0 if has a resolution 0.15 and the low cells are clustered with "0"
+
+all_markers <- FindAllMarkers(test, slot= "data", min.pct = 0.1, logfc.threshold = 0.58)
+
+#Rearrange the columns to be more intuitive
+all_markers <- all_markers[ , c(6, 7, 2:4, 1, 5)]
+# Order the rows by log2FC
+all_markers <- all_markers %>%
+  dplyr::arrange(cluster, desc(avg_log2FC))
+```
+
+```{r}
+write.csv2(all_markers, 
+           file = "Q:/Margaux_Labrosse/THESE/240524_scRNA_TAsc_MU_FSC/reseq/scAT_ASC/241210_ASC_mRinf0.07_markers_lownC_vs_reste_Limch1.csv", 
+           quote = FALSE, 
+           row.names = FALSE)
+```
+
+```{r}
+DefaultAssay(ASC) <- "SCT"
+Idents(ASC) <- "seurat_clusters"
+test <- subset(ASC, orig.ident == "scAT_24h")
+all_markers <- FindAllMarkers(ASC, slot= "data", min.pct = 0.1, logfc.threshold = 0.58)
+
+#Rearrange the columns to be more intuitive
+all_markers <- all_markers[ , c(6, 7, 2:4, 1, 5)]
+# Order the rows by log2FC
+all_markers <- all_markers %>%
+  dplyr::arrange(cluster, desc(avg_log2FC))
+```
+
+### DEG clust 3 (low nC nF) vs clust 0 (Limch1+)
+
+```{r}
+DefaultAssay(ASC) <- "SCT"
+Idents(ASC) <- "seurat_clusters"
+test <- subset(ASC, seurat_clusters %in% c("0", "3"))
+all_markers <- FindAllMarkers(test, slot= "data", min.pct = 0.1, logfc.threshold = 0.58)
+
+#Rearrange the columns to be more intuitive
+all_markers <- all_markers[ , c(6, 7, 2:4, 1, 5)]
+# Order the rows by log2FC
+all_markers <- all_markers %>%
+  dplyr::arrange(cluster, desc(avg_log2FC))
+```
+
+```{r}
+write.csv2(all_markers, 
+           file = "Q:/Margaux_Labrosse/THESE/240524_scRNA_TAsc_MU_FSC/reseq/scAT_ASC/241210_ASC_mRinf0.07_markers_lownC_vs_reste_Limch1.csv", 
+           quote = FALSE, 
+           row.names = FALSE)
+```
+
+```{r, fig.height= 4 , fig.width= 12}
+FeaturePlot(ASC, slot="data", c("S100a4"), pt.size = 1, cols = c("lightblue", "red"), label = F, order = T, split.by = "orig.ident")
+```
+
+### DEG clust 3 (low nC nF) vs others no Limch1+
+
+```{r}
+DefaultAssay(ASC) <- "SCT"
+Idents(ASC) <- "seurat_clusters"
+test <- subset(ASC, seurat_clusters != "0")
+markers_low_vs_noLimch1 <- FindAllMarkers(test, slot= "data", min.pct = 0.1, logfc.threshold = 0.58)
+
+#Rearrange the columns to be more intuitive
+markers_low_vs_noLimch1 <- markers_low_vs_noLimch1[ , c(6, 7, 2:4, 1, 5)]
+# Order the rows by log2FC
+markers_low_vs_noLimch1 <- markers_low_vs_noLimch1 %>%
+  dplyr::arrange(cluster, desc(avg_log2FC))
+```
+
+Cluster 3 has no specific markers. When comparing to cluster 0 the DEG are not relevant, the up genes in "3" are genes up in clusters 1 & 2. And vice versa when comparing cluster 3 to other ASCs minus cluster 0.
+
+## Save RDS : QC mitoRatio \< 0.07 & nF \> 1000
+
+```{r}
+# saveRDS(ASC, "Q:/Margaux_Labrosse/THESE/240524_scRNA_TAsc_MU_FSC/scAT-Fasc-Musc/02 - rds_reseq/scAT/241210_TAsc_ASC_QC_mR0.07_nF1000.rds")
+```

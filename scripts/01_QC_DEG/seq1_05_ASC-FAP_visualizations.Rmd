@@ -1,0 +1,406 @@
+---
+title: "ploting"
+output: html_document
+---
+
+# Plots
+
+### ASC , FAP \| NI, Inj
+
+## Load library
+
+```{r}
+library(dplyr)
+library(Seurat)
+library(patchwork)
+library(ggplot2)
+library(ggrepel)
+library(clustree)
+library(gplots)
+library(RColorBrewer)
+
+#BiocManager::install("glmGamPoi")
+library(glmGamPoi)
+library(GenomeInfoDbData)
+
+options(future.globals.maxSize = 40000 * 1024^2) #change the max size of global objects passed to an item
+
+```
+
+## Load data
+
+```{r}
+ASC_FAP_integrated <- readRDS("R:/Margaux_Labrosse/THESE/GitHub/ASC_FAP/240122_ASC_FAP_nodoublets_inte_CCA_Cd.rds")
+```
+
+## Reorder data
+
+```{r}
+# by condition
+Idents(ASC_FAP_integrated) <- "condition"
+ASC_FAP_integrated$condition <- factor(ASC_FAP_integrated$condition,
+                                       levels = c("NI", "Inj"))
+Idents(ASC_FAP_integrated) <- "condition"
+```
+
+```{r}
+# by clusters name
+Idents(ASC_FAP_integrated) <- "clusters_name"
+ASC_FAP_integrated$clusters_name <- factor(ASC_FAP_integrated$clusters_name,
+                                       levels = c("Limch1+", "ASC_Mki67+", "Cthrc1+",
+                                                  "Vit+", "Fgf10+" , "Lgr5+", "C7+","Sema3d+", 
+                                                  "Pi16+","Hsd11b1+", "Smim41+", "Fosl1+", "Hmcn1+", "FAP_Mki67+"))
+Idents(ASC_FAP_integrated) <- "clusters_name"
+```
+
+## Plot ASC and FAP colored by cluster, split by condition
+
+```{r}
+plots <- DimPlot(ASC_FAP_integrated, reduction = "umap",group.by = c( "clusters_name"), split.by = "condition" ,
+                 pt.size =2, order =T,label = T,  repel = T, label.color = "white", label.size = 4 , label.box =T,
+                 cols = c("ASC_Mki67+" = "pink2", "Limch1+" = "plum3", "Cthrc1+" = "magenta4", "Lgr5+" = "purple4", "Fgf10+" = "brown4","Vit+" = "#FF6666", 
+                          "C7+" = "#FFCC00", "Sema3d+" = "#FF9933", "Hmcn1+" = "#8fd175", "Pi16+" = "magenta", "Hsd11b1+" = "darkgreen", "Smim41+" = "#C7B42E", 
+                          "Fosl1+" = "cyan4", "FAP_Mki67+" = "lightblue3"))
+plots & theme(legend.position = "top") & guides(color = guide_legend(nrow = 3, bycol = T , 
+                                                                     override.aes = list(size = 3))) 
+```
+
+## Plot ASC and FAP colored by cluster
+
+```{r}
+axis <- ggh4x::guide_axis_truncated(
+  trunc_lower = unit(0, "npc"),
+  trunc_upper = unit(3, "cm")
+)
+plots <- DimPlot(ASC_FAP_integrated, reduction = "umap",group.by = c( "clusters_name"), 
+                 pt.size =2, order =T,label = T,  repel = T, label.color = "white", label.size = 4 , label.box =T,
+                 cols = c("ASC_Mki67+" = "pink2", "Limch1+" = "plum3", "Cthrc1+" = "magenta4", "Lgr5+" = "purple4", "Fgf10+" = "brown4","Vit+" = "#FF6666", 
+                          "C7+" = "#FFCC00", "Sema3d+" = "#FF9933", "Hmcn1+" = "#8fd175", "Pi16+" = "magenta", "Hsd11b1+" = "darkgreen", "Smim41+" = "#C7B42E", 
+                          "Fosl1+" = "cyan4", "FAP_Mki67+" = "lightblue3"))
+plots & 
+  theme(legend.position = "top",  axis.title = element_text(hjust = 0),
+              axis.line = element_line(arrow = arrow())) & 
+  guides(color = guide_legend(nrow = 3, bycol = T ,  override.aes = list(size = 3)),
+         x = axis, y = axis ) &
+  scale_x_continuous(breaks = NULL) &
+  scale_y_continuous(breaks = NULL)
+```
+
+## Plot ASC and FAP pca colored by cluster
+
+```{r}
+DimPlot(ASC_FAP_integrated, reduction= "pca", dims = c(1,2),   pt.size =1.5,
+        cols = c("ASC_Mki67+" = "pink2", "Limch1+" = "plum3", "Cthrc1+" = "magenta4", "Lgr5+" = "purple4", "Fgf10+" = "brown4","Vit+" = "#FF6666", 
+                 "C7+" = "#FFCC00", "Sema3d+" = "#FF9933", "Hmcn1+" = "#8fd175", "Pi16+" = "magenta", "Hsd11b1+" = "darkgreen", "Smim41+" = "#C7B42E", 
+                 "Fosl1+" = "cyan4", "FAP_Mki67+" = "lightblue3"))
+print(ASC_FAP_integrated[["pca"]], dims = 1:2, nfeatures = 20)
+```
+
+## Plot highlighting ASC and FAP clustered together
+
+```{r}
+# rename clusters
+Idents(ASC_FAP_integrated) <- "seurat_clusters"
+table(ASC_FAP_integrated@active.ident)
+new.cluster.ids <- c("0", "1", "2", "3", "4", "ASC-FAP3", "ASC-FAP1", "7","ASC-FAP2", "9", "10", "11", "12")
+names(new.cluster.ids) <- levels(ASC_FAP_integrated)
+ASC_FAP_integrated <- RenameIdents(ASC_FAP_integrated, new.cluster.ids)
+DimPlot(ASC_FAP_integrated, reduction = "umap", label = TRUE,label.size = 5, pt.size = 0.7)
+ASC_FAP_integrated$clust_pop<- ASC_FAP_integrated@active.ident
+```
+
+```{r}
+# reorder clusters
+Idents(ASC_FAP_integrated) <- "clust_pop"
+ASC_FAP_integrated$clust_pop <- factor(ASC_FAP_integrated$clust_pop,
+                                       levels = c("0", "1", "2", "3", "4", "ASC-FAP1","ASC-FAP2", "ASC-FAP3", "7", "9", "10", "11", "12"))
+Idents(ASC_FAP_integrated) <- "clust_pop"
+```
+
+```{r}
+plots <- DimPlot(ASC_FAP_integrated, reduction = "umap",group.by = c( "clust_pop"), pt.size =1, order =T,
+                 cols = c( "ASC-FAP1" = "orange2", "ASC-FAP2" = "magenta3", "ASC-FAP3" = "cyan3"))
+
+plots & theme(legend.position = "top") & guides(color = guide_legend(nrow = 1, bycol = T , 
+                                                                     override.aes = list(size = 3)))
+```
+
+## Plot ASC and FAP colored by celltype/condition
+
+```{r}
+# reorder by celltype/condition
+Idents(ASC_FAP_integrated) <- "orig.ident"
+ASC_FAP_integrated$orig.ident <- factor(ASC_FAP_integrated$orig.ident,
+                                        levels = c("ASC_NI", "FAP_NI", "ASC_Inj","FAP_Inj"))
+Idents(ASC_FAP_integrated) <- "orig.ident"
+```
+
+```{r}
+plots <- DimPlot(ASC_FAP_integrated, reduction = "umap",group.by = c("orig.ident"), pt.size =1.2, split.by = "condition",order = c("FAP_Inj","ASC_Inj","FAP_NI","ASC_NI"),
+                 cols = c("FAP_Inj" = "lightseagreen","FAP_NI"= "green","ASC_Inj" ="darkmagenta","ASC_NI" =  "plum2"))
+plots & theme(legend.position = "top") & guides(color = guide_legend(nrow = 1, byrow = TRUE, 
+                                                                     override.aes = list(size = 3))) 
+```
+
+## Plot ASC and FAP separated
+
+```{r}
+FAP <- subset(ASC_FAP_integrated, celltype == "FAP")
+ggplot(FAP@meta.data, aes(x=condition, fill= clusters_name)) + geom_bar(position = "fill")+
+  scale_fill_manual(values=c("C7+" = "#FFCC00", "Sema3d+" = "#FF9933", "Hmcn1+" = "#8fd175", 
+                             "Pi16+" = "#DDCC77", "Hsd11b1+" = "darkgreen", "Smim41+" = "#B2912F", 
+                             "Fosl1+" = "cyan4", "FAP_Mki67+" = "lightblue3"))+ 
+  theme_minimal() +                               # Use a clean theme with minimal styling
+  theme(
+    panel.background = element_rect(fill = "white", color = "black"),  # White background, black border
+    panel.grid = element_blank()                # Optionally remove gridlines
+  )+
+  labs(fill = "FAP subpopulations", 
+    x = "", 
+       y = "Ratio")
+```
+
+```{r}
+ASC <- subset(ASC_FAP_integrated, celltype == "ASC")
+ggplot(ASC@meta.data, aes(x=condition, fill= clusters_name)) + geom_bar(position = "fill")+ 
+  scale_fill_manual(values=c("ASC_Mki67+" = "magenta", "Limch1+" = "plum3", "Cthrc1+" = "magenta4",
+                             "Lgr5+" = "purple4", "Fgf10+" = "brown4","Vit+" = "#FF6666"))+ 
+  theme_minimal() +                               # Use a clean theme with minimal styling
+  theme(
+    panel.background = element_rect(fill = "white", color = "black"),  # White background, black border
+    panel.grid = element_blank()                # Optionally remove gridlines
+  )+
+  labs(fill = "ASC subpopulations", 
+       x = "", 
+       y = "Ratio")
+```
+
+## Plot ASC and FAP cluster markers
+
+### ASC
+
+```{r}
+DefaultAssay(ASC)<- "SCT"
+Idents(ASC) <- "clusters_name"
+```
+
+order
+
+```{r}
+ASC$clusters_name <- factor(ASC$clusters_name,
+                                           levels = c("Limch1+", "ASC_Mki67+", "Cthrc1+",
+                                                      "Vit+", "Fgf10+" , "Lgr5+"))
+Idents(ASC) <- "clusters_name"
+```
+
+color palette
+
+```{r}
+myColors <- c("ASC_Mki67+" = "magenta", "Limch1+" = "plum3", "Cthrc1+" = "magenta4",
+              "Lgr5+" = "purple4", "Fgf10+" = "brown4","Vit+" = "#FF6666")
+```
+
+genes to plot
+
+```{r}
+genes <- c("Limch1", "Mki67", "Cthrc1", "Vit", "Fgf10", "Lgr5")
+```
+
+### FAP
+
+```{r}
+DefaultAssay(FAP)<- "SCT"
+Idents(FAP) <- "clusters_name"
+```
+
+order
+
+```{r}
+FAP$clusters_name <- factor(FAP$clusters_name,
+                            levels = c( "C7+","Sema3d+", 
+                                        "Pi16+","Hsd11b1+", "Smim41+", "Fosl1+", "Hmcn1+", "FAP_Mki67+"))
+Idents(FAP) <- "clusters_name"
+```
+
+color palette
+
+```{r}
+myColors <- c("C7+" = "#FFCC00", "Sema3d+" = "#FF9933", "Hmcn1+" = "#8fd175", 
+              "Pi16+" = "#DDCC77", "Hsd11b1+" = "darkgreen", "Smim41+" = "#B2912F", 
+              "Fosl1+" = "cyan4", "FAP_Mki67+" = "lightblue3")
+```
+
+genes to plot
+
+```{r}
+genes <- c("C7", "Sema3d", "Pi16", "Hsd11b1", "Smim41", "Fosl1", "Hmcn1", "Mki67", "Pdgfra")
+```
+
+### Plot generation after choosing ASC or FAP
+
+```{r}
+all_plots <- lapply(genes, function(gene) {
+  VlnPlot(
+    FAP,
+    features = gene,
+    pt.size = 0,
+    cols = myColors
+  ) +
+    theme(
+      legend.position = "none",
+      axis.title.x = element_blank(),
+      axis.text.x = element_text(angle = 45, hjust = 1, size = 10),
+      plot.title = element_text(size = 12),
+      axis.title.y = element_blank(),
+      axis.text.y = element_text(size = 8)
+    )
+})
+
+# Chose number of plots per column
+
+n_cols <- 3
+n_total <- length(all_plots)
+
+# Compute number of lines per columns
+n_rows <- ceiling(n_total / n_cols)
+
+# separate plots by columns
+plot_columns <- vector("list", n_cols)
+for (i in seq_len(n_cols)) {
+  start_idx <- (i - 1) * n_rows + 1
+  end_idx <- min(i * n_rows, n_total)
+  plot_columns[[i]] <- all_plots[start_idx:end_idx]
+}
+
+# remove x axis except for the last line
+for (col in seq_along(plot_columns)) {
+  plots <- plot_columns[[col]]
+  if (length(plots) > 1) {
+    for (i in 1:(length(plots) - 1)) {
+      plots[[i]] <- plots[[i]] + theme(axis.text.x = element_blank(),
+                                       axis.title.x = element_blank())
+    }
+  }
+  plot_columns[[col]] <- plots
+}
+
+# stack columns
+stacked_columns <- lapply(plot_columns, function(plots) Reduce(`/`, plots))
+final_plot <- Reduce(`|`, stacked_columns)
+
+# Plot
+final_plot
+```
+
+## Dendogramm of ASC and FAP to see likeness
+
+```{r}
+NI <- subset(ASC_FAP_integrated, condition == "NI" & clusters_name != "ASC_Mki67+" & clusters_name != "FAP_Mki67+")
+Inj <- subset(ASC_FAP_integrated, condition == "Inj")
+```
+
+```{r}
+av.exp <- AverageExpression(
+  Inj,
+  assays = "SCT",
+  return.seurat = FALSE,
+  group.by = "clusters_name",
+  add.ident = NULL,
+  slot = "data",
+  verbose = TRUE,
+)
+av.exp <- as.matrix(av.exp[[1]])
+cor.exp <- as.matrix(cor(av.exp))
+```
+
+```{r}
+mycols <-  c("Limch1+", "ASC_Mki67+", "Cthrc1+",
+             "Vit+", "Fgf10+" , "Lgr5+", "C7+","Sema3d+", 
+             "Pi16+","Hsd11b1+", "Smim41+", "Fosl1+", "Hmcn1+", "FAP_Mki67+")
+```
+
+```{r}
+heatmap(cor.exp, scale = "none",
+        distfun = function(c) as.dist(1 - c))
+```
+
+```{r}
+heatmap.2(cor.exp, scale = "none",  density.info="none", trace="none",col=brewer.pal(9,"YlOrRd"), ColSideColors= c("purple", "orange","orange","purple","orange","purple", "purple", "purple", "orange", "purple", "purple", "orange", "purple", "purple"))
+
+dev.off()
+```
+
+```{r}
+heatmap.2(cor.exp, scale = "none", dendrogram = "column", density.info="none", trace="none",
+          col=brewer.pal(9,"YlOrRd"),margins=c(6,12), cexCol = 1.5, cexRow=1.5, 
+          keysize = 1, key.title = "Coefficient de corrélation",
+          ColSideColors= c("magenta", "magenta","magenta","magenta","magenta","magenta", 
+                           "cyan", "cyan", "cyan", "cyan", "cyan", "cyan",
+                           "cyan", "cyan")) &
+  legend(x= -0.05,0.95,legend=c( "ASC", "FAP"),
+       fill=c( "magenta", "cyan"),border=FALSE, bty="n", y.intersp = 1, cex=1)
+```
+
+```{r}
+heatmap.2(cor.exp, scale = "none", dendrogram = "column", density.info="none", trace="none",
+          col=brewer.pal(9,"YlOrRd"),margins=c(6,12), cexCol = 1.5, cexRow=1.5, keysize = 1, key.title = "Coefficient de corrélation", ColSideColors= c("green", "purple", "orange","green","green","orange","purple","orange","purple", "purple", "purple", "orange", "purple", "purple"))
+legend(x= -0.04,0.95,legend=c( "FAP_Ctl", "FAP_Inj", "ASC"),
+       fill=c( "green", "orange", "purple"),border=FALSE, bty="n", y.intersp = 1, cex=1)
+```
+
+## 3D representation
+
+```{r}
+library(plotly)
+```
+
+```{r}
+yourseuratobject <- ASC_FAP_integrated
+```
+
+```{r}
+# Re-run UMAPs to have calculations for all UMAP(s)
+yourseuratobject <- RunUMAP(yourseuratobject,
+                            dims = 1:40,
+                            n.components = 3L)
+```
+
+```{r}
+# Visualize what headings are called so that you can extract them to form a dataframe
+Embeddings(object = yourseuratobject, reduction = "umap")
+```
+
+```{r}
+# Prepare a dataframe for cell plotting
+plot.data <- FetchData(object = yourseuratobject, vars = c("UMAP_1", "UMAP_2", "UMAP_3", "clusters_name"))
+# Make a column of row name identities (these will be your cell/barcode names)
+plot.data$label <- paste(rownames(plot.data))
+```
+
+```{r}
+fig <- plot_ly(data = plot.data, 
+               x = ~UMAP_1, y = ~UMAP_2, z = ~UMAP_3, 
+               color = ~clusters_name, 
+               colors = c("lightseagreen",
+                          "gray50",
+                          "darkgreen",
+                          "red",
+                          "yellow4",
+                          "royalblue1",
+                          "peachpuff3",
+                          "orange2",
+                          "royalblue4",
+                          "yellow3",
+                          "lawngreen",
+                          "plum2",
+                          "darkmagenta"),
+               type = "scatter3d", 
+               mode = "markers", 
+               marker = list(size = 5, width=2), # controls size of points
+               text=~label, #This is that extra column made earlier for cell ID
+               hoverinfo="text") #When you visualize your plotly object, hovering your mouse pointer over a point shows cell names
+```
+
+```{r}
+fig
+```

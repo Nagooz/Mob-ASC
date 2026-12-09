@@ -1,0 +1,185 @@
+---
+title: "241210_scAT_ASC_data_labeling"
+author: "Margaux Labrosse"
+date: "2024-12-10"
+output:
+  md_document:
+    variant: gfm
+---
+
+# scAT ASC data labeling
+
+### After resequencing \| NI, Inj_14h, Inj_24h
+
+by Margaux Labrosse
+
+## Library
+
+```{r}
+library(dplyr)
+library(Seurat)
+library(patchwork)
+library(ggplot2)
+library(ggrepel)
+library(clustree)
+library(scDblFinder)
+library(BiocSingular)
+library(ggthemes)
+library(SCpubr)
+
+
+options(future.globals.maxSize = 40000 * 1024^2) #change the max size of global objects passed to an item
+```
+
+## Data loading
+
+```{r}
+ASC <- readRDS("Q:/Margaux_Labrosse/THESE/240524_scRNA_TAsc_MU_FSC/scAT-Fasc-Musc/02 - rds_reseq/241210_TAsc_ASC_QC_mR0.07_nF1000.rds")
+```
+
+## Visualization
+
+```{r, fig.height= 4 , fig.width= 12}
+FeaturePlot(ASC, slot="data", c("Limch1"), pt.size = 1, cols = c("lightblue", "red"), label = F, order = T, split.by = "orig.ident")
+```
+
+```{r, fig.height= 4 , fig.width= 12}
+FeaturePlot(ASC, slot="data", c("Vit"), pt.size = 1, cols = c("lightblue", "red"), label = F, order = T, split.by = "orig.ident")
+```
+
+```{r, fig.height= 4 , fig.width= 12}
+FeaturePlot(ASC, slot="data", c("Fgf10"), pt.size = 1, cols = c("lightblue", "red"), label = F, order = T, split.by = "orig.ident")
+```
+
+```{r, fig.height= 4 , fig.width= 12}
+FeaturePlot(ASC, slot="data", c("Lgr5"), pt.size = 1, cols = c("lightblue", "red"), label = F, order = T, split.by = "orig.ident")
+```
+
+```{r, fig.height= 4 , fig.width= 12}
+FeaturePlot(ASC, slot="data", c("Mki67"), pt.size = 1, cols = c("lightblue", "red"), label = F, order = T, split.by = "orig.ident")
+```
+
+### Markers from the Litterature
+
+```{r, fig.height= 4 , fig.width= 12}
+FeaturePlot(ASC, slot="data", c("Dpp4"), pt.size = 1, cols = c("lightblue", "red"), label = F, order = T, split.by = "orig.ident")
+
+```
+
+```{r, fig.height= 4 , fig.width= 12}
+FeaturePlot(ASC, slot="data", c("Icam1"), pt.size = 1, cols = c("lightblue", "red"), label = F, order = T, split.by = "orig.ident")
+
+```
+
+```{r, fig.height= 4 , fig.width= 12}
+FeaturePlot(ASC, slot="data", c("Jam2"), pt.size = 1, cols = c("lightblue", "red"), label = F, order = T, split.by = "orig.ident")
+
+```
+
+## Renaming
+
+```{r, fig.width=6 , fig.height= 6}
+DimPlot(ASC, reduction = "umap", group.by = "seurat_clusters",label = TRUE, pt.size =1, order = T)
+```
+
+```{r}
+Idents(ASC) <- "seurat_clusters"
+new_cluster_names <- c("Limch1+", "Fgf10+", "Vit+",  "ASC_Mki67+", "Lgr5+" )
+names(new_cluster_names) <- levels(ASC)
+ASC <- RenameIdents(ASC, new_cluster_names)
+```
+
+```{r, fig.width=6 , fig.height= 6}
+plots <- DimPlot(ASC, reduction = "umap", label = TRUE, pt.size =1, order = T)
+plots & theme(legend.position = "top") & guides(color = guide_legend(nrow = 2, byrow = TRUE, 
+                                                                     override.aes = list(size = 3)))
+```
+
+```{r}
+ASC$clusters_name <- ASC@active.ident
+```
+
+```{r}
+table(ASC$clusters_name)
+```
+
+## Reordering
+
+```{r}
+Idents(ASC) <- "clusters_name"
+ASC$clusters_name <- factor(ASC$clusters_name,
+                              levels = c("Limch1+", "ASC_Mki67+",
+                                      "Vit+", "Fgf10+" , "Lgr5+"))
+Idents(ASC) <- "clusters_name"
+
+```
+
+## Visualization
+
+```{r}
+color <- c("ASC_Mki67+" = "magenta", "Limch1+" = "plum3",
+           "Lgr5+" = "purple4", "Fgf10+" = "brown4","Vit+" = "#FF6666")
+```
+
+```{r, fig.width = 4, fig.height= 5}
+ggplot(ASC@meta.data, aes(x=condition, fill= clusters_name)) + 
+  geom_bar(position = "fill")  +
+  ylab("subpopulation ratio") +
+  scale_fill_manual(values = color)+ 
+  xlab("") + 
+  labs(fill='') + 
+  theme( panel.grid.major = element_blank(), panel.grid.minor = element_blank(), 
+         panel.background = element_blank(), panel.border = element_rect( fill = NA,size = 1),
+         axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+```{r , fig.width= 6 , fig.height= 7}
+Idents(ASC) <- "clusters_name"
+SCpubr::do_DimPlot(ASC, 
+                   label = TRUE, pt.size = 2 , label.color = "white",
+                   label.fill = NULL, repel = T, contour.position = "top",
+                   legend.position = "top", legend.text.face = "bold",
+                   group.by = "clusters_name", colors.use = color)
+```
+
+```{r}
+ASC_NI <- subset(ASC, condition == "NI")
+ASC_14h <- subset(ASC, condition == "Inj_14h")
+ASC_24h <- subset(ASC, condition == "Inj_24h")
+```
+
+```{r , fig.width= 4 , fig.height= 5}
+SCpubr::do_DimPlot(ASC_NI, 
+                   label = TRUE, pt.size = 2 , label.color = "white",
+                   label.fill = NULL, repel = T, contour.position = "top",
+                   legend.position = "top", legend.text.face = "bold", font.size = 10 ,group.by = "clusters_name", colors.use = color)
+```
+
+```{r , fig.width= 4 , fig.height= 5}
+SCpubr::do_DimPlot(ASC_14h, 
+                   label = TRUE, pt.size = 2 , label.color = "white",
+                   label.fill = NULL, repel = T, contour.position = "top",
+                   legend.position = "top", legend.text.face = "bold",font.size = 10 ,group.by = "clusters_name", colors.use = color)
+
+```
+
+```{r , fig.width= 4 , fig.height= 5}
+SCpubr::do_DimPlot(ASC_24h, 
+                   label = TRUE, pt.size = 2 , label.color = "white",
+                   label.fill = NULL, repel = T, contour.position = "top",
+                   legend.position = "top", legend.text.face = "bold", font.size = 10 ,group.by = "clusters_name", colors.use = color)
+```
+
+## SAVE RDS : labeled
+
+```{r}
+# saveRDS(ASC, "Q:/Margaux_Labrosse/THESE/240524_scRNA_TAsc_MU_FSC/scAT-Fasc-Musc/02 - rds_reseq/scAT/241210_TAsc_ASC_QC_mR0.07_labeled.rds")
+```
+
+```{r}
+# saveRDS(ASC, "Q:/Margaux_Labrosse/THESE/240524_scRNA_TAsc_MU_FSC/scAT-Fasc-Musc/02 - rds_reseq/scAT/241210_TAsc_ASC_QC_mR0.07_nF1000_labeled.rds")
+```
+
+```{r}
+ASC <- readRDS("R:/Margaux_Labrosse/THESE/240524_scRNA_TAsc_MU_FSC/scAT-Fasc-Musc/02 - rds_reseq/scAT/241210_TAsc_ASC_QC_mR0.07_nF1000_labeled.rds")
+```

@@ -1,0 +1,516 @@
+---
+title: "250326_Limch1_subclustering"
+output: html_document
+date: "2025-03-26"
+---
+
+```{r}
+library(dplyr)
+library(Seurat)
+library(patchwork)
+library(ggplot2)
+library(ggrepel)
+library(clustree)
+library(glmGamPoi)
+library(ggthemes)
+library(SCpubr)
+library(paletteer)
+library(gridExtra)
+
+
+options(future.globals.maxSize = 40000 * 1024^2) #change the max size of global objects passed to an item
+```
+
+## Data loading
+
+```{r}
+ASC <- readRDS("Q:/Margaux_Labrosse/THESE/240524_scRNA_TAsc_MU_FSC/scAT-Fasc-Musc/02 - rds_reseq/scAT/241210_TAsc_ASC_QC_mR0.07_nF1000_labeled.rds")
+```
+
+```{r}
+ASC <- subset(ASC, clusters_name == "Limch1+")
+```
+
+```{r}
+ASC <- SCTransform(ASC, vars.to.regress = "mitoRatio")
+DefaultAssay(ASC) <- "SCT"
+```
+
+```{r}
+ASC <- RunPCA(ASC)
+ASC <- RunUMAP(ASC, dims = 1:40,n.neighbors = 5L, min.dist = 0.3)
+```
+
+```{r}
+ASC <- FindNeighbors(ASC, reduction = "pca", dims = 1:40)
+ASC<- FindClusters(ASC, resolution = 0.18)
+```
+
+### Rename subpopulations
+
+```{r}
+levels(Idents(ASC))
+```
+
+```{r}
+new_names <- c(
+  "0" = "Limch1+_1",
+  "1" = "Limch1+_3",
+  "2" = "Limch1+_2"
+)
+```
+
+```{r}
+ASC <- RenameIdents(ASC, new_names)
+ASC$sub_name <- Idents(ASC)
+```
+
+```{r}
+ASC$sub_name <- factor(ASC$sub_name, levels = c("Limch1+_1", "Limch1+_2", "Limch1+_3"))
+```
+
+```{r}
+Idents(ASC) <- "sub_name"
+levels(Idents(ASC))
+```
+
+### Color palette
+
+```{r}
+my_colors <- c(  "Limch1+_1" =  "#F2D1F2",
+ "Limch1+_2" ="#D29BD2",
+  "Limch1+_3" ="#934893")
+```
+
+```{r, fig.width=8 , fig.height= 4}
+plots <- DimPlot(ASC, reduction = "umap",split.by = "orig.ident", label = F, pt.size =1, order = T, cols = my_colors, cells.highlight = )
+plots & theme(legend.position = "top") & guides(color = guide_legend(nrow = 1, byrow = TRUE, 
+                                                                     override.aes = list(size = 3)))
+```
+
+```{r}
+object_list <- list(
+  NI = subset(ASC, condition == "NI"),
+  Inj_14h = subset(ASC, condition == "Inj_14h"),
+  Inj_24h = subset(ASC, condition == "Inj_24h")
+)
+```
+
+```{r, fig.height=12, fig.width = 5}
+plot_list <- list()
+for (name in names(object_list)) {
+  obj <- object_list[[name]]
+  
+  p <- SCpubr::do_DimPlot(
+    obj,
+    label = FALSE,
+    pt.size = 2,
+    colors.use = my_colors,
+    label.fill = NULL,
+    repel = TRUE,
+    contour.position = "top",
+    legend.position = "top",
+    legend.text.face = "bold",
+    group.by = "sub_name"
+  ) + ggtitle(name)  # ajouter le titre pour chaque condition
+  
+  plot_list[[name]] <- p
+}
+
+combined_plot <- wrap_plots(plot_list, ncol = 1)
+
+# Afficher
+combined_plot
+```
+
+```{r, fig.height=3, fig.width = 4}
+ggplot(ASC@meta.data, aes(x=condition, fill= sub_name)) + 
+  geom_bar(position = "fill")  +
+  ylab("ratio") +
+  xlab("") + 
+  scale_fill_manual(values = my_colors)+
+  labs(fill='') + 
+  theme( panel.grid.major = element_blank(), panel.grid.minor = element_blank(), 
+         panel.background = element_blank(), panel.border = element_rect( fill = NA,size = 0.5),
+         axis.text.x = element_text(angle = 45, hjust = 1, size = 12, face =  "bold", color = "black"), 
+         legend.text =element_text(size = 10, face =  "bold"),
+         
+         axis.text.y  =element_text(size = 11), 
+         axis.title.y =element_text(size = 11, face =  "bold") )
+```
+
+```{r}
+Idents(ASC) <- "seurat_clusters"
+all_markers <- FindAllMarkers(ASC, slot= "data", min.pct = 0.1, 
+                                        logfc.threshold = 0.58)
+
+#Rearrange the columns to be more intuitive
+all_markers <- all_markers[ , c(6, 7, 2:4, 1, 5)]
+# Order the rows by log2FC
+all_markers <- all_markers %>%
+  dplyr::arrange(cluster, desc(avg_log2FC))
+#write csv2 because the separator is a ";"
+write.csv2(all_markers, 
+           file = "R:/Margaux_Labrosse/THESE/240524_scRNA_TAsc_MU_FSC/reseq/01_DEG/ASC_Limch1_subset_markers.csv", 
+           quote = FALSE, 
+           row.names = FALSE)
+```
+
+```{r, fig.height= 5 , fig.width= 10}
+VlnPlot(ASC, c("Prg4", 'Timp1', "Elob", "Cd63", "Prdx5","AY036118"), pt.size = 0, cols = my_colors )&
+  geom_boxplot(width = 0.1, fill = "white", outlier.shape = NA) &
+  theme(axis.text.x = element_text(angle = 45, hjust = 1,size = 12, face = "bold"),legend.position = 'none', plot.title = element_text(size = 12), axis.title.x = element_blank())
+```
+
+```{r, fig.height= 7 , fig.width= 9}
+VlnPlot(ASC, c("Ccl2", "Kdm6b", "Vasn", "Fos", "Txnip", "Hspa1a","Prg4", 'Timp1', "Mif"), pt.size = 0, cols = my_colors )&
+  geom_boxplot(width = 0.1, fill = "white", outlier.shape = NA) &
+  theme(axis.text.x = element_text(angle = 45, hjust = 1,size = 11, face = "bold", color = "black"),legend.position = 'none', plot.title = element_text(size = 12), axis.title.x = element_blank(), axis.title.y =  element_text(size = 12))
+```
+
+```{r}
+#gènes spé Limch1 UP après blessure
+glyco <- c("Ldha", "Dhcr24", "Sqle", "Msmo1", "Fads1")
+mig <- c("Lcn2","Calm1", "Sdc4")
+oxy <- c("Hspa5" , "Sdf2l1", "Txn1", "Prdx5", "Cygb", "Sod3")
+genes_spe <- c("Insig1","Hspa5","Igfbp7","Msmo1" #function in cholesterol biosynthesis
+               , "Sod3","Lcn2" #cytoprotective factor
+               ,"Sdf2l1" #ER-resident proteins associated with ER stress
+               ,"Ldlr" #Binds low density lipoprotein /LDL
+               ,"Cygb","Cyb5a","Fads1" #Désaturation des AG 
+               ,"Lox" #Fiber formation, crosslink collagen
+               ,"Prdx5","Nr4a1","Thbs2","Calm1","Arid5b" # Required for adipogenesis: regulates triglyceride metabolism in adipocytes by regulating expression of adipogenic genes.
+               ,"Ldha" # pyruvate to lactate : immunosuppressive pathway ?
+               ,"Sned1" #MEC
+               ,"Sdc4" #heparan sulfate proteoglycan -> receptor in intracellular signaling , acted as an FGFR co-receptor to strengthen mitogen-activated protein kinase (MAPK) signaling, which was closely related to cell proliferation and migration
+               ,"Serpine2","Dhcr24" #Cholesterol biosynthesis 
+               ,"Dmkn"#Stress oxydatif
+               ,"Chrdl1","Adm","Dynll1","Sqle" # Involved in lipid droplet formation; regulation of cell population proliferation; and sterol biosynthetic process.
+               ,"Actb","Slc25a5" #Donc, dans les tissus sans UCP1, ANT2 peut partiellement remplacer son rôle en modulant le rendement énergétique mitochondrial, surtout en conditions de stress, inflammation, ou blessure.
+               ,"Rpn1","Txn1")
+
+
+#gènes quia ugmentent sur la trajectoire Limch1 -> pi16
+trajectoire <- c("Serpinh1", "Timp1", "Fbln2", "Rplp1", "Rpsa", "Rpl41", "Rplp2", "Anxa2","Tspo", "Txn1", "Lgals1", "S100a6", "Nme2", "Ppia", "Gapdh", "Fdps", "Cxcl5", "Ran", "Tubb5")
+
+```
+
+```{r, fig.height= 8 , fig.width= 16}
+SCpubr::do_NebulosaPlot(sample = ASC, 
+                        features = glyco, pt.size = 2, use_viridis = T, viridis.palette = "A")
+```
+
+```{r, fig.height= 4 , fig.width= 16}
+SCpubr::do_NebulosaPlot(sample = ASC, 
+                        features = mig, pt.size = 2, use_viridis = T, viridis.palette = "A")
+```
+
+```{r, fig.height= 16 , fig.width= 16}
+SCpubr::do_NebulosaPlot(sample = ASC, 
+                        features = genes_spe, pt.size = 2, use_viridis = T, viridis.palette = "A")
+```
+
+```{r}
+#saveRDS(ASC, "Q:/Margaux_Labrosse/THESE/240524_scRNA_TAsc_MU_FSC/scAT-Fasc-Musc/02 - rds_reseq/scAT/250326_TAsc_ASC_QC_mR0.07_nF1000_labeled_subset_Limch1_subclust.rds")
+```
+
+```{r}
+ASC <- readRDS("R:/Margaux_Labrosse/THESE/240524_scRNA_TAsc_MU_FSC/scAT-Fasc-Musc/02 - rds_reseq/scAT/250326_TAsc_ASC_QC_mR0.07_nF1000_labeled_subset_Limch1_subclust.rds")
+```
+
+#### GO projection
+
+```{r}
+library(readxl)
+```
+
+```{r}
+ASC_Inj <- subset(ASC, condition != "NI")
+```
+
+```{r}
+ASC_1 <-ASC_Inj
+```
+
+```{r}
+GO <-  read_excel("R:/Margaux_Labrosse/THESE/240524_scRNA_TAsc_MU_FSC/reseq/GOterms/wound healing.xlsx", col_names = F)
+```
+
+```{r}
+go_genes <- unique(GO$...1)
+
+#Vérifier quels gènes sont présents dans ton objet Seurat
+features_in_data <- go_genes[go_genes %in% rownames(ASC_1)]
+```
+
+```{r, fig.height=4, fig.width=4}
+library(ggpubr)
+DefaultAssay(ASC_1) <- "SCT"
+# Ajouter le module score à l'objet Seurat
+ASC_1 <- AddModuleScore(
+  object = ASC_1,
+  features = list(features_in_data),
+  name = "score"
+)
+```
+
+```{r}
+# Créer une matrice (1 ligne = 1 feature, colonnes = cellules)
+score_matrix <- matrix(ASC_1@meta.data$score1,
+                       nrow = 1,
+                       dimnames = list("score1", colnames(ASC_1)))
+
+# Créer un nouvel assay à partir de cette matrice
+ASC_1[["score"]] <- CreateAssayObject(data = score_matrix)
+
+# Activer cet assay
+DefaultAssay(ASC_1) <- "score"
+```
+
+```{r, fig.width=4, fig.height=4}
+SCpubr::do_NebulosaPlot(sample = ASC_1,
+                        features = "score1",
+                        pt.size = 2,
+                        use_viridis = TRUE,
+                        viridis.palette = "A")+ ggtitle("GO wound healing")
+```
+
+```{r, fig.width=4, fig.height=4}
+SCpubr::do_FeaturePlot(sample = ASC_1,
+                        features = "score1",
+                        pt.size = 2,
+                        use_viridis = TRUE,
+                        viridis.palette = "A", order = T)+ ggtitle("GO sterol biosynthetic process")
+```
+
+## Analysis with FAP
+
+```{r}
+ASC_2 <- readRDS("Q:/Margaux_Labrosse/THESE/240524_scRNA_TAsc_MU_FSC/scAT-Fasc-Musc/02 - rds_reseq/scAT/241210_TAsc_ASC_QC_mR0.07_nF1000_labeled.rds")
+FAP <- readRDS("Q:/Margaux_Labrosse/THESE/240524_scRNA_TAsc_MU_FSC/scAT-Fasc-Musc/02 - rds_reseq/Musc/241218_Musc_FAP_NI_Inj_SCT_int_labeled.rds")
+```
+
+```{r}
+ASC_2$celltype <- "ASC"
+FAP$celltype <- "FAP"
+```
+
+```{r}
+ASC_FAP <- merge(ASC_2, FAP,  project = "ASC_FAP")
+ASC_FAP
+table(ASC_FAP$orig.ident)
+head(ASC_FAP)
+```
+
+```{r}
+DefaultAssay(ASC_FAP) <- "RNA"
+ASC_FAP_int <- SplitObject(ASC_FAP, split.by = "condition")
+ASC_FAP_int
+for (i in 1:length(ASC_FAP_int)) {
+  ASC_FAP_int[[i]] <- SCTransform(ASC_FAP_int[[i]], verbose = FALSE,vars.to.regress = "mitoRatio")
+}
+
+features <- SelectIntegrationFeatures(object.list = ASC_FAP_int, nfeatures = 3000)
+list <- PrepSCTIntegration(object.list = ASC_FAP_int, anchor.features = features, 
+                           verbose = FALSE)
+anchors <- FindIntegrationAnchors(object.list = list, normalization.method = "SCT", 
+                                  anchor.features = features, verbose = FALSE)
+
+ASC_FAP_int <- IntegrateData(anchorset = anchors, normalization.method = "SCT", 
+                      verbose = FALSE)
+```
+
+```{r}
+ASC_FAP_int <- PrepSCTFindMarkers(ASC_FAP_int)
+```
+
+```{r}
+Idents(ASC_FAP_int) <- "condition"
+ASC_FAP_int$condition <- factor(ASC_FAP_int$condition,
+                             levels = c("NI", "Inj_14h", "Inj_24h"))
+Idents(ASC_FAP_int) <- "condition"
+```
+
+```{r}
+Idents(ASC_FAP_int) <- "celltype"
+ASC_FAP_int$celltype <- factor(ASC_FAP_int$celltype,
+                              levels = c("ASC",  "FAP"))
+Idents(ASC_FAP_int) <- "celltype"
+```
+
+```{r}
+ASC_FAP_int <- RunPCA(ASC_FAP_int)
+```
+
+```{r}
+ASC_FAP_int <- RunUMAP(ASC_FAP_int, dims = 1:40,n.neighbors = 5L, min.dist = 0.3)
+```
+
+```{r, fig.height= 6, fig.width= 12}
+plots <- DimPlot(ASC_FAP_int, reduction = "umap",group.by = c("celltype"),split.by = "condition",
+                 label = TRUE, pt.size =1, order = F)
+plots & 
+  theme(legend.position = "top") & 
+  guides(color = guide_legend(nrow = 1, byrow = TRUE, override.aes = list(size = 3)))
+```
+
+```{r}
+Idents(ASC_FAP_int) <-"clusters_name"
+ASC_cells <- Cells(ASC)
+Idents(object = ASC_FAP_int, cells = ASC_cells) <- ASC$sub_name
+ASC_FAP_int$new_clust <- Idents(ASC_FAP_int)
+```
+
+```{r}
+colors <- c("C7+" = "#FFCC00", "Hmcn1+_H" = "#8fd175", "Hmcn1+_L" = "#8db600",
+                                 "Pi16+" = "#DDCC77", "Hsd11b1+" = "darkgreen",
+                                 "Smim41+" = "#B2912F", "Tnc+" = "#4b6a53", "Fosl1+_L" = "cyan4", "Fosl1+_H" = "#0067a5" , "FAP_Mki67+" = "lightblue3", "Limch1+_1" =  "#F2D1F2",
+ "Limch1+_2" ="#D29BD2",
+  "Limch1+_3" ="#934893", "ASC_Mki67+" = "magenta", 
+           "Lgr5+" = "purple4", "Fgf10+" = "brown4","Vit+" = "#FF6666" )
+```
+
+```{r, fig.height= 6, fig.width= 12}
+plots <- DimPlot(ASC_FAP_int, reduction = "umap", label = F, pt.size =1.5, order = T, split.by = "condition", cols = colors)
+plots & theme(legend.position = "top") & guides(color = guide_legend(nrow = 2, byrow = TRUE, 
+                                                                     override.aes = list(size = 3)))
+```
+
+```{r}
+ASC_FAP_int$new_clust <- factor(ASC_FAP_int$new_clust, levels = c("Limch1+_1", "Limch1+_2", "Limch1+_3",  "ASC_Mki67+","Vit+", "Fgf10+" , "Lgr5+", "C7+", "Hmcn1+_H", "Hmcn1+_L", "Hsd11b1+","Smim41+",  "Pi16+", "Tnc+", "Fosl1+_L", "Fosl1+_H", "FAP_Mki67+" ) )
+```
+
+```{r}
+object_list_ASCFAP <- list(
+  NI = subset(ASC_FAP_int, condition == "NI"),
+  Inj_14h = subset(ASC_FAP_int, condition == "Inj_14h"),
+  Inj_24h = subset(ASC_FAP_int, condition == "Inj_24h")
+)
+```
+
+```{r, fig.height=7, fig.width = 15}
+plot_list <- list()
+for (name in names(object_list_ASCFAP)) {
+  obj <- object_list_ASCFAP[[name]]
+  
+  p <- SCpubr::do_DimPlot(
+    obj,
+    label = FALSE,
+    pt.size = 2,
+    colors.use = colors,
+    label.fill = NULL,
+    repel = TRUE,
+    contour.position = "top",
+    legend.position = "top",
+    legend.text.face = "bold",
+    group.by = "new_clust"
+  ) + ggtitle(name)  # ajouter le titre pour chaque condition
+  
+  plot_list[[name]] <- p
+}
+
+combined_plot <- wrap_plots(plot_list, ncol = 3)
+
+# Afficher
+combined_plot
+
+```
+
+```{r, fig.height=7, fig.width = 7}
+SCpubr::do_DimPlot(
+    ASC_FAP_int,
+    label = FALSE,
+    pt.size = 2,
+    colors.use = colors,
+    label.fill = NULL,
+    repel = TRUE,
+    contour.position = "top",
+    legend.position = "top",
+    legend.text.face = "bold",
+    group.by = "new_clust"
+  ) 
+```
+
+```{r}
+color_celltype <- c("FAP" = "lightseagreen", "ASC" ="darkmagenta")
+```
+
+```{r, fig.height=6, fig.width = 15}
+plot_list <- list()
+for (name in names(object_list_ASCFAP)) {
+  obj <- object_list_ASCFAP[[name]]
+  
+  p <- SCpubr::do_DimPlot(
+    obj,
+    label = FALSE,
+    pt.size = 2,
+    label.fill = NULL,
+    repel = TRUE,
+    colors.use = color_celltype,
+    contour.position = "top",
+    legend.position = "top",
+    legend.text.face = "bold",
+    group.by = "celltype"
+  ) + ggtitle(name)  # ajouter le titre pour chaque condition
+  
+  plot_list[[name]] <- p
+}
+
+combined_plot <- wrap_plots(plot_list, ncol = 3)
+
+# Afficher
+combined_plot
+
+```
+
+```{r}
+ASC_bis <- subset(ASC_FAP_int, celltype == "ASC")
+```
+
+```{r}
+ASC_bis$new_clust <- factor(ASC_bis$new_clust, levels = c("Limch1+_1", "Limch1+_2", "Limch1+_3",  "ASC_Mki67+","Vit+", "Fgf10+" , "Lgr5+" ) )
+```
+
+```{r}
+colors_ASC <- c("Limch1+_1" =  "#F2D1F2",
+ "Limch1+_2" ="#D29BD2",
+  "Limch1+_3" ="#934893", "ASC_Mki67+" = "magenta", 
+           "Lgr5+" = "purple4", "Fgf10+" = "brown4","Vit+" = "#FF6666" )
+```
+
+```{r, fig.height=4, fig.width = 3.5}
+ggplot(ASC_bis@meta.data, aes(x=condition, fill= new_clust)) + 
+  geom_bar(position = "fill")  +
+  ylab("ratio") +
+  xlab("") + 
+  scale_fill_manual(values = colors_ASC)+
+  labs(fill='') + 
+  theme( panel.grid.major = element_blank(), panel.grid.minor = element_blank(), 
+         panel.background = element_blank(), panel.border = element_rect( fill = NA,size = 0.5),
+         axis.text.x = element_text(angle = 45, hjust = 1, size = 12, face =  "bold", color = "black"), 
+         legend.text =element_text(size = 10, face =  "bold"),
+         
+         axis.text.y  =element_text(size = 11), 
+         axis.title.y =element_text(size = 11, face =  "bold") )
+
+```
+
+```{r}
+DefaultAssay(ASC_bis) <- "SCT"
+```
+
+```{r, fig.height= 8 , fig.width= 20}
+VlnPlot(ASC_bis, c("Prg4", 'Timp1', "Elob", "Cd63", "Prdx5","AY036118"), pt.size = 0 , cols = colors_ASC)&
+  geom_boxplot(width = 0.1, fill = "white", outlier.shape = NA) &
+  theme(axis.text.x = element_text(angle = 45, hjust = 1,size = 10),legend.position = 'none', plot.title = element_text(size = 12), axis.title.x = element_blank())
+```
+
+```{r, fig.height= 4 , fig.width= 10}
+VlnPlot(ASC_bis, c("Ptgs2","Fbn1", "Klf9", "S100a4"), pt.size = 0 )&
+  geom_boxplot(width = 0.1, fill = "white", outlier.shape = NA) &
+  theme(axis.text.x = element_text(angle = 45, hjust = 1,size = 10),legend.position = 'none', plot.title = element_text(size = 12), axis.title.x = element_blank())
+```
+
+```{r}
+#saveRDS(ASC_FAP_int, "Q:/Margaux_Labrosse/THESE/240524_scRNA_TAsc_MU_FSC/scAT-Fasc-Musc/02 - rds_reseq/scAT/250603_allASCetFAP_with_Limch1_subclust.rds")
+```
