@@ -1,85 +1,124 @@
-# pySCENIC-HPC: Adaptation de PySCENIC pour HPC avec Nextflow
+# pySCENIC-HPC: Adaptation of pySCENIC for HPC Using Nextflow
 
 ## Description
-Ce dépôt contient une adaptation du code `pySCENIC` pour l'exécution **sur un cluster HPC sans utiliser Docker ou Singularity**. Le projet est configuré pour être exécuté via Nextflow pour gérer l'exécution des différentes étapes de l'analyse. L'objectif est de permettre l'exécution de pySCENIC sur des ressources de calcul à grande échelle, tout en restant compatible avec des systèmes sans conteneurs.
 
-## Prérequis
-+ Nextflow installé sur votre machine ou sur le système HPC
-+ Un environnement Python configuré via Miniconda ou Anaconda (voir `requirements.txt`)
-+ Accès à un cluster HPC avec les ressources nécessaires pour l'exécution des analyses
+This repository contains an adaptation of the `pySCENIC` workflow designed to run on **high-performance computing (HPC) clusters without Docker or Singularity**. The workflow uses Nextflow to orchestrate the different steps of the analysis. Its purpose is to enable large-scale pySCENIC analyses while maintaining compatibility with computing environments that do not support containerization.
 
-## Structure du Répertoire
-Voici un aperçu de la structure du projet et de ce que contient chaque répertoire :
+## Prerequisites
+
+- Nextflow installed on the local machine or HPC system.
+- A Python environment configured using Miniconda or Anaconda (see `requirements.txt`).
+- Access to an HPC cluster with sufficient computational resources to perform the analyses.
+
+## Repository Structure
+
+The following sections describe the repository structure and the contents of each directory.
 
 ### `data/`
-Ce répertoire contient les fichiers de données nécessaires pour exécuter pySCENIC :
 
-+ `allTFs_mm.txt` : Liste des facteurs de transcription
-+ `ASC.h5ad` : Données de single-cell au format `Anndata`
-+ `ASC_scenic_count.loom` : Données de single-cell au format `loom`
-+ `motifs-v9-nr.mgi-m0.001-o0.0.tbl` : Table des motifs régulateurs
-+ `*.feather` : Scores des motifs régulateurs 
+This directory contains the input data and reference datasets required to run pySCENIC:
+
+- `allTFs_mm.txt`: List of mouse transcription factors.
+- `ASC.h5ad`: Single-cell transcriptomic data in AnnData format.
+- `ASC_scenic_count.loom`: Single-cell transcriptomic data in Loom format.
+- `motifs-v9-nr.mgi-m0.001-o0.0.tbl`: Regulatory motif annotation table.
+- `*.feather`: cisTarget motif ranking databases.
 
 ### `env/`
-Ce répertoire contient les fichiers nécessaires pour configurer l'environnement Python et les dépendances :
 
-+ `requirements.txt` : Liste des dépendances Python nécessaires
+This directory contains the files required to configure the Python environment and its dependencies:
+
+- `requirements.txt`: List of required Python packages.
 
 ### `modules/`
-Les modules contiennent des scripts et des notebooks pour exécuter différentes parties du pipeline pySCENIC :
 
-+ `download_aux_datasets.sh` : Script pour télécharger les datasets auxiliaires pour l'analyse (`allTFs_mm.txt`, `motifs-v9-nr.mgi-m0.001-o0.0.tbl`, `*.feather`)
-+ `Seurat_to_Anndata.Rmd` , `Anndata_loom_file.ipynb` : Notebooks pour convertir des objets Seurat en objets Anndata et en format loom
-+ `install_miniconda.sh` , `install_python.sh` : Script pour installer python v3.10 et miniconda
-+ `environment_setup.sh` : Script pour configurer l'environnement de travail
-+ `scenic_aucell.sh`, `scenic_ctx.sh`, `scenic_grn.sh` : Scripts pour exécuter différentes étapes de l'analyse (AUCELL, SCENIC, GRN)
+This directory contains scripts and notebooks used to perform the different steps of the pySCENIC workflow:
+
+- `download_aux_datasets.sh`: Script for downloading auxiliary datasets required for the analysis (`allTFs_mm.txt`, `motifs-v9-nr.mgi-m0.001-o0.0.tbl`, and `*.feather` files).
+- `Seurat_to_Anndata.Rmd`, `Anndata_loom_file.ipynb`: Notebooks for converting Seurat objects into AnnData and Loom formats.
+- `install_miniconda.sh`, `install_python.sh`: Scripts for installing Miniconda and Python 3.10.
+- `environment_setup.sh`: Script for setting up the computational environment.
+- `scenic_grn.sh`: Script for gene regulatory network (GRN) inference.
+- `scenic_ctx.sh`: Script for regulon identification and pruning using cisTarget.
+- `scenic_aucell.sh`: Script for assessing regulon activity at the single-cell level using AUCell.
 
 ### `scripts/`
-Les scripts nécessaires pour exécuter le pipeline avec Nextflow et soumettre les tâches au cluster HPC :
 
-+ `nextflow.config` : Configuration pour Nextflow, spécifiant les ressources à utiliser pour chaque étape du pipeline
-+ `pyscenic_pipeline.nf` : Le pipeline Nextflow principal qui orchestre l'exécution des étapes
-+ `submit_pyscenic_pipeline.sh` : Script pour soumettre le pipeline Nextflow au cluster HPC
+This directory contains the scripts required to execute the Nextflow pipeline and submit computational jobs to the HPC cluster:
+
+- `nextflow.config`: Nextflow configuration file specifying computational resources for each step of the pipeline.
+- `pyscenic_pipeline.nf`: Main Nextflow pipeline orchestrating the different steps of the pySCENIC workflow.
+- `submit_pyscenic_pipeline.sh`: Script for submitting the Nextflow pipeline to the HPC cluster.
 
 ### `results/`
-Ce répertoire contient les résultats générés par le pipeline pySCENIC :
 
-+ Fichiers `.loom` et `.csv` générés après l'analyse avec pySCENIC
+This directory contains the output files generated by the pySCENIC pipeline:
+
+- `.loom` and `.csv` files generated during the pySCENIC analysis.
 
 ## Installation
-1. Cloner le dépôt :
+
+### 1. Clone the repository
+
 ```bash
 git clone https://github.com/Nagooz/pySCENIC-HPC.git
 cd pySCENIC-HPC
 ```
-2. Installer Miniconda (si nécessaire) : Si vous n'avez pas Miniconda, exécutez le script pour l'installer :
+
+### 2. Install Miniconda (if required)
+
+If Miniconda is not already installed, run the following script:
+
 ```bash
-./modules/install_miniconda.sh
+bash modules/install_miniconda.sh
 ```
-3. Mettre en place l'environnement : Vous pouvez créer un environnement Conda et installer les dépendances nécessaires avec le fichier `requirements.txt` :
+
+### 3. Set up the computational environment
+
+Create a Conda environment and install the required dependencies specified in `requirements.txt` using the following script:
+
 ```bash
-./modules/environment_setup.sh
+bash modules/environment_setup.sh
 ```
-4. Configurer Nextflow : Assurez-vous d'avoir Nextflow installé sur votre machine ou votre environnement HPC :
+
+### 4. Install Nextflow
+
+Ensure that Nextflow is installed on your local machine or HPC system. If necessary, install it using:
+
 ```bash
 curl -s https://get.nextflow.io | bash
 ```
 
-## Utilisation
-1. Configurer les ressources HPC (facultatif) : Si nécessaire, ajustez le fichier `nextflow.config` pour configurer les ressources (mémoire, CPU, etc.) pour chaque étape du pipeline.
+## Usage
 
-2. Exécuter le pipeline Nextflow : Une fois l'environnement configuré, vous pouvez exécuter le pipeline avec Nextflow en utilisant la commande suivante :
-```bash
-nextflow run pyscenic_pipeline.nf -c nextflow.config
-```
-Si vous devez soumettre le pipeline à un système de gestion de tâches HPC, vous pouvez utiliser le script de soumission :
-```bash
-./scripts/submit_pyscenic_pipeline.sh
-```
-4. Résultats : Les résultats seront stockés dans le répertoire `results/` sous forme de fichiers `.loom` et `.csv`.
+### 1. Configure HPC resources
 
-## Exemple de Pipeline
-Voici un exemple d'exécution d'une étape avec Nextflow sur un cluster HPC :
+If necessary, modify the `scripts/nextflow.config` file to specify the computational resources required for each step of the pipeline, including memory, CPU allocation, and execution time.
+
+### 2. Run the Nextflow pipeline
+
+Once the computational environment has been configured, execute the pipeline from the repository root using the following command:
+
 ```bash
-sbatch submit_pyscenic_pipeline.sh
+nextflow run scripts/pyscenic_pipeline.nf -c scripts/nextflow.config
+```
+
+### 3. Submit the pipeline to the HPC cluster
+
+To submit the pipeline through an HPC workload manager, use the provided submission script:
+
+```bash
+bash scripts/submit_pyscenic_pipeline.sh
+```
+
+### 4. Retrieve the results
+
+The output files generated by the pySCENIC pipeline are stored in the `results/` directory in `.loom` and `.csv` formats.
+
+## Example of HPC Job Submission
+
+The following command illustrates how to submit the pySCENIC pipeline to an HPC cluster using the SLURM workload manager:
+
+```bash
+sbatch scripts/submit_pyscenic_pipeline.sh
 ```
